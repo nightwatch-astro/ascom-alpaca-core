@@ -2,15 +2,15 @@ name: CI
 
 on:
   push:
-    # The merge queue's temporary branches run through merge_group instead.
-    branches-ignore: ['gh-readonly-queue/**']
-    # branches-ignore alone would drop every tag push; keep tags running.
+    # Branch commits run through their pull request, and merge-queue commits
+    # through merge_group, so a branch push would only repeat them. That
+    # includes the release-plz -tmp- helper branches. Keep main and tags.
+    branches: [main]
     tags: ['**']
   pull_request:
   merge_group:
 
-# Cancel duplicate runs: when a PR exists, the push event is redundant.
-# Use head_ref (branch name) for PRs, ref for pushes — same branch collapses to one run.
+# Cancel superseded runs of the same PR branch or ref.
 concurrency:
   group: ci-${{ github.head_ref || github.ref }}
   # Never cancel a merge-queue run: the queue drops runs it no longer needs.

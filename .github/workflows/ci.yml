@@ -346,26 +346,61 @@ jobs:
             conformu-*.json
             conformu-*.log
 
+  # Gate job: always runs, reports the required "CI OK" status. On pull
+  # requests every job must succeed, except semver-check and conformu, which
+  # may be skipped only when their filter reported no relevant changes. Push and
+  # merge-queue runs skip the PR-only jobs, so there a skip passes. A failed or
+  # cancelled job, a failed filter, or a job skipped although its filter asked
+  # for it fails the gate.
   ci-ok:
     name: CI OK
     if: always()
-    needs: [pr-title, test, lint, check-features, validate-specs, semver-check, conformu]
+    needs: [pr-title, test, lint, check-features, validate-specs, changes, semver-check, conformu-filter, conformu]
     runs-on: ubuntu-latest
     steps:
       - name: Evaluate results
         env:
+          EVENT_NAME: ${{ github.event_name }}
           PR_TITLE: ${{ needs.pr-title.result }}
           TEST: ${{ needs.test.result }}
           LINT: ${{ needs.lint.result }}
           CHECK_FEATURES: ${{ needs.check-features.result }}
           VALIDATE_SPECS: ${{ needs.validate-specs.result }}
+          CHANGES: ${{ needs.changes.result }}
+          RUST_CHANGED: ${{ needs.changes.outputs.rust }}
           SEMVER_CHECK: ${{ needs.semver-check.result }}
+          CONFORMU_FILTER: ${{ needs.conformu-filter.result }}
+          CONFORMU_CHANGED: ${{ needs.conformu-filter.outputs.any_changed }}
           CONFORMU: ${{ needs.conformu.result }}
         run: |
-          for result in "$PR_TITLE" "$TEST" "$LINT" "$CHECK_FEATURES" "$VALIDATE_SPECS" "$SEMVER_CHECK" "$CONFORMU"; do
-            if [ "$result" = "failure" ] || [ "$result" = "cancelled" ]; then
-              echo "Job failed: $result"
-              exit 1
-            fi
+          fail() { echo "::error::$1"; exit 1; }
+
+          # Jobs that run on every event.
+          for pair in "test=$TEST" "lint=$LINT" "check-features=$CHECK_FEATURES" "validate-specs=$VALIDATE_SPECS"; do
+            [ "${pair#*=}" = "success" ] || fail "${pair%%=*}: ${pair#*=}"
           done
-          echo "All checks passed or were skipped"
+
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            # PR-only jobs are skipped here; anything else is a failure.
+            for pair in "pr-title=$PR_TITLE" "changes=$CHANGES" "semver-check=$SEMVER_CHECK" "conformu-filter=$CONFORMU_FILTER" "conformu=$CONFORMU"; do
+              [ "${pair#*=}" = "skipped" ] || fail "${pair%%=*}: ${pair#*=}"
+            done
+            echo "All checks passed"
+            exit 0
+          fi
+
+          for pair in "pr-title=$PR_TITLE" "changes=$CHANGES" "conformu-filter=$CONFORMU_FILTER"; do
+            [ "${pair#*=}" = "success" ] || fail "${pair%%=*}: ${pair#*=}"
+          done
+
+          # A filtered job must succeed when its filter asked for it, else be skipped.
+          expect() { # name result changed
+            if [ "$3" = "true" ]; then
+              [ "$2" = "success" ] || fail "$1: $2 (its filter reported changes)"
+            else
+              [ "$2" = "skipped" ] || fail "$1: $2 (its filter reported no changes)"
+            fi
+          }
+          expect semver-check "$SEMVER_CHECK" "$RUST_CHANGED"
+          expect conformu "$CONFORMU" "$CONFORMU_CHANGED"
+          echo "All checks passed"

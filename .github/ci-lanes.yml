@@ -1,5 +1,5 @@
 lanes:
-  lint: {}
+  lint: {tier: pr, events: [pull_request]}
   # Heavy: both nextest runs and the publish dry run.
   test:
     class: heavy
@@ -31,6 +31,15 @@ lanes:
       - "src/conformu/mocks/{filter_wheel,focuser,observing_conditions}*/**"
       - "src/conformu/mocks/{rotator,telescope}*"
       - "src/conformu/mocks/{rotator,telescope}*/**"
+  # The heavy tier: release verification on a pool runner. No paths: a heavy lane takes none.
+  heavy:
+    tier: heavy
+    class: heavy
+    jobs: 1
+  # Fails a release-plz-* branch that the release App did not open.
+  release-guard:
+    class: hosted
+    events: [pull_request]
   supply-chain:
     class: hosted
   security:

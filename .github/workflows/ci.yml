@@ -8,9 +8,9 @@ on:
   push:
     # Branch commits run through their pull request, and merge-queue commits
     # through merge_group, so a branch push would only repeat them. That
-    # includes the release-plz -tmp- helper branches. Keep main and tags.
+    # includes the release-plz -tmp- helper branches. Tags are not built: a tag points at a commit
+    # that main already built, and zizmor flags caches in a workflow that tags trigger.
     branches: [main]
-    tags: ['**']
   pull_request:
     # edited: a retitled PR runs pr-title again. ready_for_review: ci-gate fails on a draft.
     types: [opened, edited, synchronize, reopened, ready_for_review]
@@ -146,6 +146,7 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 20
+          package-manager-cache: false
       - run: npx @scalar/cli document validate tests/fixtures/AlpacaDeviceAPI_v1.yaml
       - run: npx @scalar/cli document validate tests/fixtures/AlpacaManagementAPI_v1.yaml
 

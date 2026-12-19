@@ -1,4 +1,4 @@
-exclude: '^(\.claude/|\.specify/|specs/)'
+exclude: '^(\.claude/|\.specify/|specs/|tests/fixtures/)'
 
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks

@@ -12,7 +12,7 @@ else
 fi
 
 # Get changed files (fallback to full run if diff fails or returns empty)
-CHANGED=$(git diff --name-only "$BASE" HEAD 2>/dev/null) || CHANGED="FULL_RUN"
+CHANGED=$(git diff --no-renames --name-only "$BASE" HEAD 2>/dev/null) || CHANGED="FULL_RUN"
 if [ -z "$CHANGED" ]; then
   CHANGED="FULL_RUN"
 fi

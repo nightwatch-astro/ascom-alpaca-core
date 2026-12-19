@@ -11,7 +11,11 @@ repos:
       - id: check-yaml
       - id: detect-private-key
       - id: end-of-file-fixer
+        # Vendored ASCOM specs; keep the security hooks on them.
+        exclude: '^tests/fixtures/'
       - id: trailing-whitespace
+        # Vendored ASCOM specs; keep the security hooks on them.
+        exclude: '^tests/fixtures/'
 
   - repo: https://github.com/gitleaks/gitleaks
     rev: v8.28.0
@@ -23,6 +27,8 @@ repos:
     hooks:
       - id: typos
         args: ['--force-exclude']
+        # Vendored ASCOM specs; keep the security hooks on them.
+        exclude: '^tests/fixtures/'
 
   # Rust formatting & linting
   - repo: local

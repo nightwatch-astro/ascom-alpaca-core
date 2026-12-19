@@ -1,5 +1,5 @@
 // Renovate config. Patch, minor, digest and pin updates (not 0.x) automerge only after the
-// pull_request CI check passes (workflow "CI", job "CI OK"). Majors and 0.x versions never automerge.
+// pull_request CI check passes (workflow "CI", check "ci-gate / verdict"). Majors and 0.x versions never automerge.
 {
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
   extends: ["config:recommended", "helpers:pinGitHubActionDigests"],

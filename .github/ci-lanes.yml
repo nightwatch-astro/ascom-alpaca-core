@@ -1,5 +1,5 @@
 lanes:
-  lint: {tier: pr}
+  lint: {tier: pr, events: [pull_request]}
   # Heavy: both nextest runs and the publish dry run.
   test:
     class: heavy

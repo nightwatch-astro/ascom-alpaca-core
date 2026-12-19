@@ -116,8 +116,12 @@ jobs:
         with:
           install: none
 
-      - run: cargo clippy --all-features --all-targets -- -D warnings
-      - run: cargo fmt --check
+      - name: Clippy
+        if: ${{ github.event_name != 'merge_group' }}
+        run: cargo clippy --all-features --all-targets -- -D warnings
+      - name: Format
+        if: ${{ github.event_name != 'merge_group' }}
+        run: cargo fmt --check
       - run: cargo check --no-default-features
       - run: cargo check --no-default-features --features safety_monitor
       - run: cargo check --no-default-features --features camera

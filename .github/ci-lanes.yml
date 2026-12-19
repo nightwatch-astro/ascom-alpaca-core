@@ -23,7 +23,8 @@ lanes:
       - "src/conformu/{dispatch,management}.rs"
       - "src/{safety_monitor,camera,switch,cover_calibrator,dome}/**"
       - "src/{filter_wheel,focuser,observing_conditions,rotator,telescope}/**"
-      - "src/conformu/mocks/{safety_monitor,camera,switch,cover_calibrator,dome}.rs"
+      - "src/conformu/mocks/{safety_monitor,camera,switch}.rs"
+      - "src/conformu/mocks/{cover_calibrator,dome}.rs"
       - "src/conformu/mocks/{filter_wheel,focuser,observing_conditions}.rs"
       - "src/conformu/mocks/{rotator,telescope}.rs"
   supply-chain:

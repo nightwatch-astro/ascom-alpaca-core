@@ -1,0 +1,37 @@
+lanes:
+  lint: {}
+  # Heavy: both nextest runs and the publish dry run.
+  test:
+    class: heavy
+    jobs: 1
+  # Light: fmt, clippy and the feature checks.
+  static: {}
+  # Hosted only below: these need tools or downloads the pool image lacks.
+  semver-check:
+    class: hosted
+    events: [pull_request]
+    paths: ["src/**", "Cargo.toml", "Cargo.lock"]
+  validate-specs:
+    class: hosted
+  # The paths mirror the device patterns in .github/scripts/conformu-filter.sh.
+  conformu:
+    class: hosted
+    events: [pull_request]
+    paths:
+      - "src/{types,device,registry,discovery,management}/**"
+      - "src/lib.rs"
+      - "src/conformu/{dispatch,management}.rs"
+      - "src/{safety_monitor,camera,switch,cover_calibrator,dome}/**"
+      - "src/{filter_wheel,focuser,observing_conditions,rotator,telescope}/**"
+      - "src/conformu/mocks/{safety_monitor,camera,switch,cover_calibrator,dome}.rs"
+      - "src/conformu/mocks/{filter_wheel,focuser,observing_conditions}.rs"
+      - "src/conformu/mocks/{rotator,telescope}.rs"
+  supply-chain:
+    class: hosted
+  security:
+    class: hosted
+  secrets-scan:
+    class: hosted
+  pr-title:
+    class: hosted
+    events: [pull_request]

@@ -1,15 +1,10 @@
 #!/usr/bin/env bash
-# Picks the ConformU device tests a pull request affects. Needs EVENT_NAME, EVENT_BEFORE and
-# BASE_REF in the environment; writes devices and any_changed to $GITHUB_OUTPUT.
+# Picks the ConformU device tests a pull request affects. Run it in a checkout of the pull
+# request merge commit with depth 2. It writes devices and any_changed to $GITHUB_OUTPUT.
 set -eu
 
-if [ "$EVENT_NAME" = "push" ]; then
-  BASE="$EVENT_BEFORE"
-else
-  # Ensure base ref is available for comparison
-  git fetch origin "$BASE_REF" --depth=1 2>/dev/null || true
-  BASE="origin/$BASE_REF"
-fi
+# The planner compares the pull request merge commit with its first parent. Do the same.
+BASE="HEAD^1"
 
 # Get changed files (fallback to full run if diff fails or returns empty)
 CHANGED=$(git diff --no-renames --name-only "$BASE" HEAD 2>/dev/null) || CHANGED="FULL_RUN"

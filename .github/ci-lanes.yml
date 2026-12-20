@@ -36,7 +36,7 @@ lanes:
     tier: heavy
     class: heavy
     jobs: 1
-  # Fails a release-plz-* branch that the release App did not open.
+  # Fails a release-please--* branch that the release App did not open.
   release-guard:
     class: hosted
     events: [pull_request]

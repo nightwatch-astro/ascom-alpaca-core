@@ -2,8 +2,8 @@
 #
 # The heavy tier (T3). It runs on dispatch, the ci:heavy label, the nightly schedule and the
 # release PR. No suite in this repository is heavy by itself, so the tier is a release check:
-# every feature, the no-default-features build, a packaging check and every ConformU device leg
-# (telescope-pier included), and a failure blocks the release.
+# every feature, the no-default-features build, a packaging check, the OpenAPI spec validation and
+# every ConformU device leg (telescope-pier included), and a failure blocks the release.
 name: heavy
 
 on:
@@ -38,10 +38,11 @@ jobs:
           install: none
 
       # FUZZ_CASES turns on the generated Bolero cases of tests/fuzz_dispatch.rs, which need the
-      # conformu feature that --all-features enables. Pull requests generate none.
+      # conformu feature that --all-features enables. Nightly, dispatch and tag runs generate 32
+      # per harness; a pull request (the ci:heavy label, a release PR) replays the fixed cases.
       - name: Test (all features)
         env:
-          FUZZ_CASES: "32"
+          FUZZ_CASES: ${{ github.event_name == 'pull_request' && '0' || '32' }}
         run: cargo test --all-targets --all-features
 
       - name: Test (no default features)
@@ -52,6 +53,17 @@ jobs:
 
       - name: Package
         run: cargo package
+
+      # The vendored OpenAPI specs, on this head. The path-filtered validate-specs job in ci.yml
+      # can be skipped on a release PR, and nightly never calls it.
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 20
+          package-manager-cache: false
+      - name: Validate the device API spec
+        run: npx @scalar/cli document validate tests/fixtures/AlpacaDeviceAPI_v1.yaml
+      - name: Validate the management API spec
+        run: npx @scalar/cli document validate tests/fixtures/AlpacaManagementAPI_v1.yaml
 
   # Every device leg in parallel, telescope-pier included, on the exact PR head.
   conformu:

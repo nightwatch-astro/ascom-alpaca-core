@@ -85,21 +85,30 @@ jobs:
 
       # A pull request runs the all-features suite once. The merge queue, a dispatch and main run
       # both feature modes, the doctests nextest skips, and the publish dry run.
-      # --profile ci writes JUnit to target/nextest/ci/junit.xml; keep one file per mode.
+      # --profile ci writes JUnit to target/nextest/ci/junit.xml. Each Keep step moves it, so a
+      # step that did not run cannot publish the other mode's report.
+      # FUZZ_CASES turns on the generated Bolero cases of tests/fuzz_dispatch.rs. A pull request
+      # replays the fixed cases only; the queue, a dispatch and main generate 32 per harness.
       - name: Test (all features)
+        id: test-all
+        env:
+          FUZZ_CASES: ${{ github.event_name == 'pull_request' && '0' || '32' }}
         run: cargo nextest run --all-features --profile ci
       - name: Keep JUnit (all features)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.test-all.outcome != 'skipped' }}
         run: |
           mkdir -p junit
-          cp target/nextest/ci/junit.xml junit/all-features.xml
+          if [ -f target/nextest/ci/junit.xml ]; then mv target/nextest/ci/junit.xml junit/all-features.xml; fi
 
       - name: Test (no default features)
+        id: test-default-off
         if: ${{ github.event_name != 'pull_request' }}
         run: cargo nextest run --no-default-features --profile ci
       - name: Keep JUnit (no default features)
-        if: ${{ !cancelled() && github.event_name != 'pull_request' }}
-        run: cp target/nextest/ci/junit.xml junit/no-default-features.xml
+        if: ${{ !cancelled() && steps.test-default-off.outcome != 'skipped' }}
+        run: |
+          mkdir -p junit
+          if [ -f target/nextest/ci/junit.xml ]; then mv target/nextest/ci/junit.xml junit/no-default-features.xml; fi
 
       - name: Doc tests
         if: ${{ github.event_name != 'pull_request' }}

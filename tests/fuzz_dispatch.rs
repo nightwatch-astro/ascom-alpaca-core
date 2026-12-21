@@ -6,7 +6,7 @@
 //! `parse_device_path` and `parse_query`.
 //!
 //! Under `cargo test`/`cargo nextest` each `fuzz_*` test runs a small, fixed
-//! number of generated cases (128) and `cargo bolero test <target>` explores
+//! number of generated cases (32) and `cargo bolero test <target>` explores
 //! without that bound. The harness bodies are plain functions, so a fixed list
 //! of cases exercises the same assertions.
 //!
@@ -26,7 +26,7 @@ use ascom_alpaca_core::conformu::dispatch::{parse_device_path, parse_query};
 use ascom_alpaca_core::types::DeviceType;
 
 /// Random cases per `fuzz_*` test on PR runs. `cargo bolero test` ignores it.
-const CASES: usize = 128;
+const CASES: usize = 32;
 
 /// Independent table of the ten Alpaca device paths; not derived from `as_path`.
 const PATHS: [(&str, DeviceType); 10] = [

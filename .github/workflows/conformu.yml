@@ -78,6 +78,12 @@ jobs:
         with:
           install: none
 
+      # Compile the harness in the background while ConformU restores from the cache or downloads.
+      # "Build and start test harness" runs the same cargo build: it waits on cargo's build
+      # directory lock until this one ends, and repeats it, visibly, if this one failed.
+      - name: Start the harness build
+        run: cargo build --example conformu_harness --features conformu --release > harness-build.log 2>&1 &
+
       - name: Cache ConformU
         id: conformu-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -106,8 +112,13 @@ jobs:
         run: |
           cargo build --example conformu_harness --features conformu --release
           cargo run --example conformu_harness --features conformu --release &
-          sleep 3
-          curl -sf http://127.0.0.1:32888/management/apiversions || (echo "Harness failed to start" && exit 1)
+          # Poll for up to 30 s instead of a fixed sleep.
+          for _ in $(seq 1 60); do
+            curl -sf http://127.0.0.1:32888/management/apiversions && exit 0
+            sleep 0.5
+          done
+          echo "Harness failed to start"
+          exit 1
 
       - name: Prepare settings
         env:

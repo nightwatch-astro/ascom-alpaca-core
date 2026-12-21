@@ -79,10 +79,37 @@ jobs:
           install: none
           cargo-tools: cargo-nextest
 
-      - run: cargo nextest run --all-features
-      - run: cargo nextest run --no-default-features
+      # A pull request runs the all-features suite once. The merge queue, a dispatch and main run
+      # both feature modes, the doctests nextest skips, and the publish dry run.
+      # --profile ci writes JUnit to target/nextest/ci/junit.xml; keep one file per mode.
+      - name: Test (all features)
+        run: cargo nextest run --all-features --profile ci
+      - name: Keep JUnit (all features)
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p junit
+          cp target/nextest/ci/junit.xml junit/all-features.xml
+
+      - name: Test (no default features)
+        if: ${{ github.event_name != 'pull_request' }}
+        run: cargo nextest run --no-default-features --profile ci
+      - name: Keep JUnit (no default features)
+        if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+        run: cp target/nextest/ci/junit.xml junit/no-default-features.xml
+
+      - name: Doc tests
+        if: ${{ github.event_name != 'pull_request' }}
+        run: cargo test --doc --all-features
+
+      - name: Upload JUnit
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: junit
+          path: junit/*.xml
 
       - name: Verify publishable
+        if: ${{ github.event_name != 'pull_request' }}
         run: cargo publish --dry-run
 
   static:

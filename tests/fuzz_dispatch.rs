@@ -5,10 +5,11 @@
 //! Bolero harnesses for the `ConformU` dispatcher's request parsing:
 //! `parse_device_path` and `parse_query`.
 //!
-//! Under `cargo test`/`cargo nextest` each `fuzz_*` test runs a small, fixed
-//! number of generated cases (32) and `cargo bolero test <target>` explores
-//! without that bound. The harness bodies are plain functions, so a fixed list
-//! of cases exercises the same assertions.
+//! Under `cargo test`/`cargo nextest` each `fuzz_*` test replays a fixed list of
+//! cases and generates `FUZZ_CASES` more (default 0, so PR runs generate none; the
+//! heavy tier sets 32). `cargo bolero test <target>` explores without that bound.
+//! The harness bodies are plain functions, so a fixed list of cases exercises the
+//! same assertions.
 //!
 //! Invariants:
 //! - neither parser panics on arbitrary text;
@@ -25,8 +26,14 @@ use std::fmt::Write as _;
 use ascom_alpaca_core::conformu::dispatch::{parse_device_path, parse_query};
 use ascom_alpaca_core::types::DeviceType;
 
-/// Random cases per `fuzz_*` test on PR runs. `cargo bolero test` ignores it.
-const CASES: usize = 32;
+/// Generated cases per `fuzz_*` test: the `FUZZ_CASES` variable, 0 when unset or invalid.
+/// `cargo bolero test` ignores it.
+fn cases() -> usize {
+    std::env::var("FUZZ_CASES")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(0)
+}
 
 /// Independent table of the ten Alpaca device paths; not derived from `as_path`.
 const PATHS: [(&str, DeviceType); 10] = [
@@ -142,7 +149,7 @@ fn fuzz_parse_device_path() {
     check_arbitrary_path("");
     bolero::check!()
         .with_type::<(u8, u32, String, Vec<String>, u8, String)>()
-        .with_iterations(CASES)
+        .with_iterations(cases())
         .for_each(|(pick, number, method, tail, lead, text)| {
             check_constructed_path(*pick, *number, method, tail, *lead);
             check_arbitrary_path(text);
@@ -164,6 +171,6 @@ fn fuzz_parse_query() {
     );
     bolero::check!()
         .with_type::<(Vec<(u8, String, bool)>, String)>()
-        .with_iterations(CASES)
+        .with_iterations(cases())
         .for_each(|(pairs, text)| check_query(pairs, text));
 }

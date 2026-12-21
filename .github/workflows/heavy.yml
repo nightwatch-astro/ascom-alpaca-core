@@ -37,7 +37,11 @@ jobs:
         with:
           install: none
 
+      # FUZZ_CASES turns on the generated Bolero cases of tests/fuzz_dispatch.rs, which need the
+      # conformu feature that --all-features enables. Pull requests generate none.
       - name: Test (all features)
+        env:
+          FUZZ_CASES: "32"
         run: cargo test --all-targets --all-features
 
       - name: Test (no default features)

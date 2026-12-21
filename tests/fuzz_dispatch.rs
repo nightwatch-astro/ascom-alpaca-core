@@ -151,6 +151,11 @@ fn fuzz_parse_device_path() {
 
 #[test]
 fn fuzz_parse_query() {
+    // A bare key keeps an empty value, and only the first `=` splits a pair.
+    let bare_and_nested = parse_query("flag&a=x=y");
+    assert_eq!(bare_and_nested.get("flag").map(String::as_str), Some(""));
+    assert_eq!(bare_and_nested.get("a").map(String::as_str), Some("x=y"));
+    assert_eq!(bare_and_nested.len(), 2);
     check_query(&[], "");
     check_query(&[(0, "a b&c=d%".to_owned(), true)], "a=1&b=%zz&=x&&c");
     check_query(

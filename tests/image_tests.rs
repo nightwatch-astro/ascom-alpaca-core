@@ -1,150 +1,111 @@
+//! `ImageData` type codes and the `ImageBytes` binary layout. Round-trips for arbitrary
+//! shapes are in `image_properties.rs`.
 #![cfg(feature = "camera")]
 
-use ascom_alpaca_core::camera::image::{imagebytes, ImageData};
+use ascom_alpaca_core::camera::image::{imagebytes, ImageArrayResponse, ImageData};
 
+/// ASCOM element type codes (1 = i16, 2 = i32, 3 = f64) and ranks (2 = mono, 3 = colour).
 #[test]
-fn image_data_i32_2d_json_roundtrip() {
-    let data = ImageData::I32_2D(vec![vec![1, 2, 3], vec![4, 5, 6]]);
-    let resp = data.to_response();
-
-    assert_eq!(resp.image_type, 2);
-    assert_eq!(resp.rank, 2);
-
-    let json_str = serde_json::to_string(&resp).unwrap();
-    let parsed: ascom_alpaca_core::camera::image::ImageArrayResponse =
-        serde_json::from_str(&json_str).unwrap();
-    assert_eq!(parsed.image_type, 2);
-    assert_eq!(parsed.rank, 2);
-    assert_eq!(parsed.value, serde_json::json!([[1, 2, 3], [4, 5, 6]]));
-}
-
-#[test]
-fn image_data_i16_2d_json() {
-    let data = ImageData::I16_2D(vec![vec![100, 200], vec![300, 400]]);
-    assert_eq!(data.image_type(), 1);
-    assert_eq!(data.rank(), 2);
-
-    let resp = data.to_response();
-    assert_eq!(resp.value, serde_json::json!([[100, 200], [300, 400]]));
-}
-
-#[test]
-fn image_data_f64_2d_json() {
-    let data = ImageData::F64_2D(vec![vec![1.5, 2.5], vec![3.5, 4.5]]);
-    assert_eq!(data.image_type(), 3);
-    assert_eq!(data.rank(), 2);
-}
-
-#[test]
-fn image_data_i32_3d_json() {
-    let data = ImageData::I32_3D(vec![
-        vec![vec![1, 2], vec![3, 4]],
-        vec![vec![5, 6], vec![7, 8]],
-        vec![vec![9, 10], vec![11, 12]],
-    ]);
-    assert_eq!(data.image_type(), 2);
-    assert_eq!(data.rank(), 3);
-    assert_eq!(data.dimensions(), (3, 2, 2));
-}
-
-#[test]
-fn imagebytes_i32_2d_roundtrip() {
-    let original = ImageData::I32_2D(vec![vec![10, 20, 30], vec![40, 50, 60]]);
-    let encoded = imagebytes::encode(&original, 0, 1, 42);
-    let decoded = imagebytes::decode(&encoded).unwrap();
-
-    if let ImageData::I32_2D(data) = decoded {
-        assert_eq!(data, vec![vec![10, 20, 30], vec![40, 50, 60]]);
-    } else {
-        panic!("Expected I32_2D");
+fn image_type_and_rank_codes() {
+    let cases = [
+        (ImageData::I16_2D(vec![]), 1, 2),
+        (ImageData::I32_2D(vec![]), 2, 2),
+        (ImageData::F64_2D(vec![]), 3, 2),
+        (ImageData::I16_3D(vec![]), 1, 3),
+        (ImageData::I32_3D(vec![]), 2, 3),
+        (ImageData::F64_3D(vec![]), 3, 3),
+    ];
+    for (data, image_type, rank) in cases {
+        assert_eq!(data.image_type(), image_type, "image_type of {data:?}");
+        assert_eq!(data.rank(), rank, "rank of {data:?}");
     }
 }
 
 #[test]
-fn imagebytes_i16_2d_roundtrip() {
-    let original = ImageData::I16_2D(vec![vec![1000, 2000], vec![3000, 4000]]);
-    let encoded = imagebytes::encode(&original, 0, 0, 0);
-    let decoded = imagebytes::decode(&encoded).unwrap();
+fn dimensions_are_plane_row_column() {
+    assert_eq!(
+        ImageData::I16_2D(vec![vec![0; 4]; 3]).dimensions(),
+        (3, 4, 0)
+    );
+    assert_eq!(
+        ImageData::F64_3D(vec![vec![vec![0.0; 5]; 4]; 3]).dimensions(),
+        (3, 4, 5)
+    );
+    assert_eq!(ImageData::I32_2D(vec![]).dimensions(), (0, 0, 0));
+}
 
-    if let ImageData::I16_2D(data) = decoded {
-        assert_eq!(data, vec![vec![1000, 2000], vec![3000, 4000]]);
-    } else {
-        panic!("Expected I16_2D");
+/// The JSON image response uses the spec field names `Type`, `Rank` and `Value`, and each
+/// element type puts its pixels in `Value` as nested arrays.
+#[test]
+fn json_image_response_wire_shape() {
+    let cases = [
+        (
+            ImageData::I16_2D(vec![vec![1, -2, 3], vec![4, 5, 6]]),
+            serde_json::json!({"Type": 1, "Rank": 2, "Value": [[1, -2, 3], [4, 5, 6]]}),
+        ),
+        (
+            ImageData::I32_2D(vec![vec![1, 2, 3], vec![4, 5, 6]]),
+            serde_json::json!({"Type": 2, "Rank": 2, "Value": [[1, 2, 3], [4, 5, 6]]}),
+        ),
+    ];
+    for (data, expected) in cases {
+        let json = serde_json::to_value(data.to_response()).unwrap();
+        assert_eq!(json, expected, "wire shape of {data:?}");
+
+        let parsed: ImageArrayResponse = serde_json::from_value(json).unwrap();
+        assert_eq!(parsed.image_type, data.image_type());
+        assert_eq!(parsed.rank, data.rank());
+        assert_eq!(parsed.value, expected["Value"]);
     }
 }
 
+/// Known-answer layout of a 2 x 3 `i16` image: the 44-byte little-endian header
+/// followed by the pixels in row-major order.
 #[test]
-fn imagebytes_f64_2d_roundtrip() {
-    let original = ImageData::F64_2D(vec![vec![1.1, 2.2], vec![3.3, 4.4]]);
-    let encoded = imagebytes::encode(&original, 0, 0, 0);
-    let decoded = imagebytes::decode(&encoded).unwrap();
+fn imagebytes_header_layout() {
+    let data = ImageData::I16_2D(vec![vec![1, 2, 3], vec![4, 5, -6]]);
+    let encoded = imagebytes::encode(&data, 7, 99, 42);
 
-    if let ImageData::F64_2D(data) = decoded {
-        assert!((data[0][0] - 1.1).abs() < f64::EPSILON);
-        assert!((data[1][1] - 4.4).abs() < f64::EPSILON);
-    } else {
-        panic!("Expected F64_2D");
-    }
+    let header: [i32; 11] = [
+        1,  // metadata version
+        7,  // error number
+        99, // client transaction id
+        42, // server transaction id
+        44, // data start
+        1,  // image element type (i16)
+        1,  // transmission element type
+        2,  // rank
+        2,  // dimension 1
+        3,  // dimension 2
+        0,  // dimension 3
+    ];
+    let mut expected: Vec<u8> = header.iter().flat_map(|v| v.to_le_bytes()).collect();
+    expected.extend([1i16, 2, 3, 4, 5, -6].iter().flat_map(|v| v.to_le_bytes()));
+    assert_eq!(encoded, expected);
 }
 
 #[test]
-fn imagebytes_i32_3d_roundtrip() {
-    let original = ImageData::I32_3D(vec![
-        vec![vec![1, 2], vec![3, 4]],
-        vec![vec![5, 6], vec![7, 8]],
-        vec![vec![9, 10], vec![11, 12]],
-    ]);
-    let encoded = imagebytes::encode(&original, 0, 0, 0);
-    let decoded = imagebytes::decode(&encoded).unwrap();
+fn imagebytes_decode_rejects_malformed_input() {
+    let valid = imagebytes::encode(&ImageData::I32_2D(vec![vec![1, 2], vec![3, 4]]), 0, 0, 0);
+    assert!(imagebytes::decode(&valid).is_ok());
 
-    if let ImageData::I32_3D(data) = decoded {
-        assert_eq!(data[0][0][0], 1);
-        assert_eq!(data[2][1][1], 12);
-    } else {
-        panic!("Expected I32_3D");
+    // Header one byte short.
+    assert!(imagebytes::decode(&valid[..43]).is_err());
+    // Pixel data one byte short.
+    assert!(imagebytes::decode(&valid[..valid.len() - 1]).is_err());
+
+    // data_start beyond the buffer.
+    let mut bad_start = valid.clone();
+    bad_start[16..20].copy_from_slice(&1000i32.to_le_bytes());
+    assert!(imagebytes::decode(&bad_start).is_err());
+
+    // Element types 0 and 4, and ranks 1 and 4, are not defined.
+    for (offset, value) in [(20, 0i32), (20, 4), (28, 1), (28, 4)] {
+        let mut bytes = valid.clone();
+        bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+        assert!(
+            imagebytes::decode(&bytes).is_err(),
+            "field at {offset} = {value}"
+        );
     }
-}
-
-#[test]
-fn imagebytes_header_contains_transaction_ids() {
-    let data = ImageData::I32_2D(vec![vec![1]]);
-    let encoded = imagebytes::encode(&data, 0, 99, 42);
-
-    // client_transaction_id at offset 8-12
-    let client_tx = u32::from_le_bytes(encoded[8..12].try_into().unwrap());
-    assert_eq!(client_tx, 99);
-
-    // server_transaction_id at offset 12-16
-    let server_tx = u32::from_le_bytes(encoded[12..16].try_into().unwrap());
-    assert_eq!(server_tx, 42);
-}
-
-#[test]
-fn imagebytes_large_image() {
-    let rows = 768;
-    let cols = 1024;
-    let mut data = vec![vec![0i32; cols]; rows];
-    for (i, row) in data.iter_mut().enumerate() {
-        for (j, pixel) in row.iter_mut().enumerate() {
-            *pixel = i32::try_from(i * cols + j).expect("index fits in i32");
-        }
-    }
-    let original = ImageData::I32_2D(data);
-    let encoded = imagebytes::encode(&original, 0, 0, 0);
-    let decoded = imagebytes::decode(&encoded).unwrap();
-
-    if let ImageData::I32_2D(result) = decoded {
-        assert_eq!(result.len(), rows);
-        assert_eq!(result[0].len(), cols);
-        assert_eq!(result[0][0], 0);
-        assert_eq!(result[767][1023], 767 * 1024 + 1023);
-    } else {
-        panic!("Expected I32_2D");
-    }
-}
-
-#[test]
-fn imagebytes_too_short_header() {
-    let result = imagebytes::decode(&[0u8; 10]);
-    assert!(result.is_err());
 }

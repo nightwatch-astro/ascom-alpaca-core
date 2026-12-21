@@ -1,0 +1,24 @@
+# nextest profiles.
+#
+# default: local runs. `slow-timeout` is a ceiling that kills a hung test, not an
+#          assertion about speed (budget: unit tests 10 ms or less).
+# ci:      same limits, plus JUnit output at target/nextest/ci/junit.xml. Opt-in:
+#          PR CI runs the default profile, so pass `--profile ci` to get the JUnit file.
+# stress:  nightly only, never on PRs. Run as
+#            cargo nextest run --profile stress --stress-count 50
+#          or --stress-duration 2m. No retries, no fail-fast, one thread per CPU.
+
+[profile.default]
+slow-timeout = { period = "10s", terminate-after = 3 }
+
+[profile.ci]
+slow-timeout = { period = "10s", terminate-after = 3 }
+
+[profile.ci.junit]
+path = "junit.xml"
+
+[profile.stress]
+slow-timeout = { period = "10s", terminate-after = 3 }
+retries = 0
+fail-fast = false
+test-threads = "num-cpus"

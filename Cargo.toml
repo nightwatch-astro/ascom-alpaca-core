@@ -21,8 +21,11 @@ thiserror = "2"
 tiny_http = { version = "0.12", optional = true }
 
 [dev-dependencies]
-serde_yaml = "0.9"
 insta = { version = "1", features = ["json"] }
+# Fuzz harnesses (tests/fuzz_*.rs): each fuzz_* test replays a fixed corpus; `cargo bolero test` fuzzes.
+bolero = "0.13.7"
+# Property tests (tests/properties.rs, tests/image_properties.rs).
+proptest = "1"
 
 [features]
 default = ["all-devices"]

@@ -1,0 +1,44 @@
+# ascom-alpaca-core development tasks
+version: '3.55'
+
+tasks:
+  test:
+    desc: Run all tests with all features
+    cmds:
+      - cargo test --all-features
+
+  clippy:
+    desc: Run clippy
+    cmds:
+      - cargo clippy --all-features -- -D warnings
+
+  fmt:
+    desc: Format check
+    cmds:
+      - cargo fmt --check
+
+  check-features:
+    desc: Check all feature combinations
+    cmds:
+      - cargo check --all-features
+      - cargo check --no-default-features
+      - cargo check --no-default-features --features safety_monitor
+      - cargo check --no-default-features --features camera
+      - cargo check --no-default-features --features telescope
+
+  vendor-specs:
+    desc: Vendor ASCOM OpenAPI specs from ASCOMInitiative/ASCOMRemote
+    cmds:
+      - >-
+        curl -sL -o tests/fixtures/AlpacaDeviceAPI_v1.yaml
+        "https://raw.githubusercontent.com/ASCOMInitiative/ASCOMRemote/master/Swagger/AlpacaDeviceAPI_v1.yaml"
+      - >-
+        curl -sL -o tests/fixtures/AlpacaManagementAPI_v1.yaml
+        "https://raw.githubusercontent.com/ASCOMInitiative/ASCOMRemote/master/Swagger/AlpacaManagementAPI_v1.yaml"
+      - cmd: echo "Vendored ASCOM OpenAPI specs to tests/fixtures/"
+        silent: true
+
+  publish-dry-run:
+    desc: Dry-run publish
+    cmds:
+      - cargo publish --dry-run

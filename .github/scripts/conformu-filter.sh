@@ -11,9 +11,15 @@ set -eu
 MODE="${CONFORMU_MODE:?set CONFORMU_MODE to all or affected}"
 
 # Each matrix entry: {"device": "type/num", "settings": "file", "name": "label"}
-# Telescope is split into core (slews, tracking) and pier (SideOfPier + 7-min meridian wait).
+# Telescope is split into four parallel legs, each on its own harness. Every leg reads the
+# properties, because ConformU takes the Can* values the method tests need from that phase. The
+# rates, motion and slew legs run the checks of the old telescope-core leg between them:
+#   telescope-rates   the rate-offset writes (8 s each, about 4.5 minutes)
+#   telescope-motion  CanMoveAxis, park, AbortSlew, AxisRate, FindHome, MoveAxis, PulseGuide
+#   telescope-slew    slew and sync tests, and the performance tests
+#   telescope-pier    SideOfPier and the 7-minute meridian wait
 # Pier runs only in `all` mode, in parallel with the other legs.
-CORE_ENTRIES='[{"device":"safetymonitor/0","settings":"base","name":"safetymonitor-0"},{"device":"camera/0","settings":"base","name":"camera-0"},{"device":"camera/1","settings":"base","name":"camera-1"},{"device":"switch/0","settings":"base","name":"switch-0"},{"device":"covercalibrator/0","settings":"base","name":"covercalibrator-0"},{"device":"dome/0","settings":"base","name":"dome-0"},{"device":"filterwheel/0","settings":"base","name":"filterwheel-0"},{"device":"focuser/0","settings":"base","name":"focuser-0"},{"device":"observingconditions/0","settings":"base","name":"observingconditions-0"},{"device":"rotator/0","settings":"base","name":"rotator-0"},{"device":"telescope/0","settings":"telescope-core","name":"telescope-core"}'
+CORE_ENTRIES='[{"device":"safetymonitor/0","settings":"base","name":"safetymonitor-0"},{"device":"camera/0","settings":"base","name":"camera-0"},{"device":"camera/1","settings":"base","name":"camera-1"},{"device":"switch/0","settings":"base","name":"switch-0"},{"device":"covercalibrator/0","settings":"base","name":"covercalibrator-0"},{"device":"dome/0","settings":"base","name":"dome-0"},{"device":"filterwheel/0","settings":"base","name":"filterwheel-0"},{"device":"focuser/0","settings":"base","name":"focuser-0"},{"device":"observingconditions/0","settings":"base","name":"observingconditions-0"},{"device":"rotator/0","settings":"base","name":"rotator-0"},{"device":"telescope/0","settings":"telescope-rates","name":"telescope-rates"},{"device":"telescope/0","settings":"telescope-motion","name":"telescope-motion"},{"device":"telescope/0","settings":"telescope-slew","name":"telescope-slew"}'
 PIER_ENTRY=',{"device":"telescope/0","settings":"telescope-pier","name":"telescope-pier"}'
 
 case "$MODE" in
@@ -39,15 +45,37 @@ if [ -z "$CHANGED" ]; then
 fi
 echo "Changed files: $CHANGED"
 
-# Shared files that affect all devices
-SHARED_PATTERNS="src/types/|src/device/|src/registry/|src/discovery/|src/management/|src/lib.rs|src/conformu/dispatch.rs|src/conformu/management.rs|.github/scripts/conformu-|.github/conformu-settings/|.github/workflows/conformu.yml"
-
-if echo "$CHANGED" | grep -qE "$SHARED_PATTERNS" || echo "$CHANGED" | grep -q "FULL_RUN"; then
+all_but_pier() {
   echo "devices=$ALL_ENTRIES" >> "$GITHUB_OUTPUT"
   echo "any_changed=true" >> "$GITHUB_OUTPUT"
-  echo "Shared files changed — testing every leg except pier"
+  echo "$1 — testing every leg except pier"
   exit 0
+}
+
+# Paths that cannot change a device test: documentation, the crate's own tests, and CI files other
+# than ConformU's own. Keep this equal to the exclusions of the conformu lane in .github/ci-lanes.yml.
+IGNORED='^(docs/|tests/|LICENSE|\.github/)|\.md$'
+CONFORMU_CI='^\.github/(scripts/conformu-|conformu-settings/|workflows/conformu\.yml$)'
+
+# A device path selects its legs. The harness builds from the whole crate, so a path that maps to
+# no device (shared modules, mocks/mod.rs, the harness, Cargo.toml, a new build.rs, ...) selects
+# every leg except pier.
+DEVICE_PATHS='^src/(safety_monitor|camera|switch|cover_calibrator|dome|filter_wheel|focuser|observing_conditions|rotator|telescope)/|^src/conformu/mocks/(safety_monitor|camera|switch|cover_calibrator|dome|filter_wheel|focuser|observing_conditions|rotator|telescope)'
+
+if echo "$CHANGED" | grep -q "^FULL_RUN$"; then
+  all_but_pier "No usable diff"
 fi
+
+SCOPED=$(echo "$CHANGED" | grep -Ev "$IGNORED" || true)
+if echo "$CHANGED" | grep -qE "$CONFORMU_CI"; then
+  all_but_pier "ConformU files changed"
+fi
+UNMAPPED=$(echo "$SCOPED" | grep -Ev "$DEVICE_PATHS" | grep -v '^$' || true)
+if [ -n "$UNMAPPED" ]; then
+  echo "No device owns: $UNMAPPED"
+  all_but_pier "Shared or unmapped files changed"
+fi
+CHANGED="$SCOPED"
 
 # Map file paths to device entries
 ENTRIES=""
@@ -82,10 +110,12 @@ add_entry "src/observing_conditions/" "observingconditions/0" "base" "observingc
 add_entry "src/conformu/mocks/observing_conditions" "observingconditions/0" "base" "observingconditions-0"
 add_entry "src/rotator/" "rotator/0" "base" "rotator-0"
 add_entry "src/conformu/mocks/rotator" "rotator/0" "base" "rotator-0"
-# A telescope change runs the core leg. The pier leg waits 7 minutes for the meridian, so it
-# runs in `all` mode only.
-add_entry "src/telescope/" "telescope/0" "telescope-core" "telescope-core"
-add_entry "src/conformu/mocks/telescope" "telescope/0" "telescope-core" "telescope-core"
+# A telescope change runs the rates, motion and slew legs. The pier leg waits 7 minutes for the
+# meridian, so it runs in `all` mode only.
+for leg in rates motion slew; do
+  add_entry "src/telescope/" "telescope/0" "telescope-$leg" "telescope-$leg"
+  add_entry "src/conformu/mocks/telescope" "telescope/0" "telescope-$leg" "telescope-$leg"
+done
 
 # Camera changes also need color camera test
 if echo "$SEEN" | grep -q "camera-0"; then

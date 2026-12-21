@@ -8,10 +8,15 @@ lanes:
     events: [pull_request]
     paths: ["src/**", "Cargo.toml", "Cargo.lock"]
   validate-specs: {}
-  # The paths mirror the device patterns in .github/scripts/conformu-filter.sh.
+  # The paths mirror the device patterns in .github/scripts/conformu-filter.sh. A pull request
+  # runs the affected legs without pier; the queue and a dispatch run every leg (force below).
+  # Not on push to main: the queue already ran every leg on that commit.
   conformu:
-    events: [pull_request]
+    events: [pull_request, merge_group, workflow_dispatch]
     paths:
+      - ".github/scripts/conformu-*.sh"
+      - ".github/conformu-settings/**"
+      - ".github/workflows/conformu.yml"
       - "src/{types,device,registry,discovery,management}/**"
       - "src/lib.rs"
       - "src/conformu/{dispatch,management}.rs"
@@ -36,3 +41,9 @@ lanes:
   secrets-scan: {}
   pr-title:
     events: [pull_request]
+# The merge queue runs every lane unfiltered; the defaults for the other events are kept.
+force:
+  push: all
+  schedule: all
+  workflow_dispatch: all
+  merge_group: all

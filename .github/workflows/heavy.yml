@@ -2,7 +2,8 @@
 #
 # The heavy tier (T3). It runs on dispatch, the ci:heavy label, the nightly schedule and the
 # release PR. No suite in this repository is heavy by itself, so the tier is a release check:
-# every feature, the no-default-features build and a packaging check, and a failure blocks the release.
+# every feature, the no-default-features build, a packaging check and every ConformU device leg
+# (telescope-pier included), and a failure blocks the release.
 name: heavy
 
 on:
@@ -48,10 +49,19 @@ jobs:
       - name: Package
         run: cargo package
 
+  # Every device leg in parallel, on the exact PR head. Pull requests skip telescope-pier.
+  conformu:
+    uses: ./.github/workflows/conformu.yml
+    permissions:
+      contents: read
+    with:
+      mode: all
+      ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
   # A plain job that fails unless every heavy job succeeded, so a skipped heavy job fails it too.
   heavy-gate:
     if: ${{ always() }}
-    needs: [release-verify]
+    needs: [release-verify, conformu]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}

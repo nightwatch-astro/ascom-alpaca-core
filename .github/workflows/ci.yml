@@ -48,7 +48,7 @@ jobs:
     with:
       languages: '["auto", "!rust"]'
 
-  # The next five jobs stay local. The crate has no Cargo.lock, so the shared test.yml
+  # The next four jobs and conformu stay local. The crate has no Cargo.lock, so the shared test.yml
   # (nextest --locked) cannot run it, and no block covers semver checks, OpenAPI spec validation
   # or ConformU.
   test:
@@ -154,117 +154,17 @@ jobs:
       - run: npx @scalar/cli document validate tests/fixtures/AlpacaDeviceAPI_v1.yaml
       - run: npx @scalar/cli document validate tests/fixtures/AlpacaManagementAPI_v1.yaml
 
-  # Picks the ConformU device tests the pull request affects (.github/scripts/conformu-filter.sh).
-  conformu-filter:
+  # ConformU device conformance (.github/workflows/conformu.yml). A pull request runs the legs
+  # it touches and never telescope-pier (7 minute meridian wait). The merge queue and a dispatch
+  # run every leg in parallel, pier included. The heavy tier runs every leg too.
+  conformu:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).conformu }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    uses: ./.github/workflows/conformu.yml
     permissions:
       contents: read
-    outputs:
-      devices: ${{ steps.filter.outputs.devices }}
-      any_changed: ${{ steps.filter.outputs.any_changed }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 2
-          persist-credentials: false
-
-      - name: Determine affected devices
-        id: filter
-        run: bash .github/scripts/conformu-filter.sh
-
-  conformu:
-    needs: [plan, conformu-filter]
-    if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).conformu && needs.conformu-filter.outputs.any_changed == 'true' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.conformu-filter.outputs.devices) }}
-    env:
-      CONFORMU_VERSION: "4.2.1"
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-        with:
-          toolchain: stable
-
-      - name: Cache cargo build
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            target
-            ~/.cargo/registry
-            ~/.cargo/git
-          key: conformu-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
-
-      - name: Cache ConformU
-        id: conformu-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          # The whole extracted tree, not just the binary: the tarball ships 418
-          # runtime files including libsofa.so, which ConformU dlopens for
-          # telescope coordinate transforms. Caching the binary alone made every
-          # cache hit skip the download and fail with DllNotFoundException.
-          path: conformu-dist
-          key: conformu-v${{ env.CONFORMU_VERSION }}-linux-x64-v2
-
-      - name: Download ConformU
-        if: steps.conformu-cache.outputs.cache-hit != 'true'
-        run: |
-          mkdir -p conformu-dist
-          curl -sL "https://github.com/ASCOMInitiative/ConformU/releases/download/v${CONFORMU_VERSION}/conformu.linux-x64.tar.xz" \
-            | tar xJf - -C conformu-dist
-          chmod +x conformu-dist/conformu
-
-      - name: Add ConformU to PATH
-        run: |
-          echo "$PWD/conformu-dist" >> "$GITHUB_PATH"
-          echo "LD_LIBRARY_PATH=$PWD/conformu-dist${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
-
-      - name: Build and start test harness
-        run: |
-          cargo build --example conformu_harness --features conformu --release
-          cargo run --example conformu_harness --features conformu --release &
-          sleep 3
-          curl -sf http://127.0.0.1:32888/management/apiversions || (echo "Harness failed to start" && exit 1)
-
-      - name: Prepare settings
-        env:
-          DEVICE: ${{ matrix.device }}
-          SETTINGS: ${{ matrix.settings }}
-        run: bash .github/scripts/conformu-prepare.sh
-
-      - name: Run ConformU
-        env:
-          NAME: ${{ matrix.name }}
-        run: |
-          conformu conformance-settings \
-            --settingsfile conformu-active-settings.json \
-            --resultsfile "conformu-${NAME}.json" \
-            --logfilename "conformu-${NAME}.log" \
-            || true
-
-      - name: Check results
-        env:
-          NAME: ${{ matrix.name }}
-        run: bash .github/scripts/conformu-check.sh
-
-      - name: Upload results
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: conformu-${{ matrix.name }}
-          path: |
-            conformu-*.json
-            conformu-*.log
+    with:
+      mode: ${{ github.event_name == 'pull_request' && 'affected' || 'all' }}
 
   supply-chain:
     needs: plan

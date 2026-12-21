@@ -4,8 +4,34 @@
 
 use ascom_alpaca_core::camera::image::{imagebytes, ImageData};
 use proptest::prelude::*;
+use proptest::test_runner::RngSeed;
 
 const HEADER_LEN: usize = 44;
+
+/// PR runs replay the same inputs every time. `PROPTEST_RNG_SEED` still overrides the seed.
+fn pinned_config() -> ProptestConfig {
+    let mut config = ProptestConfig::default();
+    if matches!(config.rng_seed, RngSeed::Random) {
+        config.rng_seed = RngSeed::Fixed(0x1A6E_B17E);
+    }
+    config
+}
+
+/// Dimensions of 256 or more do not fit in one byte, which the small generated sizes cannot
+/// show: a decoder that narrows either axis loses the shape and the last pixel.
+#[test]
+fn wide_and_tall_images_keep_shape_and_last_pixel() {
+    let wide = ImageData::I16_2D(vec![(0..256).collect()]);
+    let tall = ImageData::I16_2D((0..256).map(|row| vec![row]).collect());
+    for (image, expected_dimensions) in [(wide, (1, 256, 0)), (tall, (256, 1, 0))] {
+        let decoded = imagebytes::decode(&imagebytes::encode(&image, 0, 0, 0)).unwrap();
+        assert_eq!(decoded.dimensions(), expected_dimensions);
+        let ImageData::I16_2D(rows) = decoded else {
+            panic!("decoded as {decoded:?}");
+        };
+        assert_eq!(rows.last().and_then(|row| row.last()), Some(&255));
+    }
+}
 
 /// Splits `flat` into `dim1` rows of `dim2` pixels.
 fn rows<T: Clone>(flat: &[T], dim1: usize, dim2: usize) -> Vec<Vec<T>> {
@@ -81,6 +107,8 @@ fn shape_and_bits(image: &ImageData) -> (i32, i32, (usize, usize, usize), Vec<u6
 }
 
 proptest! {
+    #![proptest_config(pinned_config())]
+
     /// `decode(encode(x))` is `x` for every element type, rank and size, and the encoded
     /// length is the 44-byte header plus the pixels at their element size.
     #[test]

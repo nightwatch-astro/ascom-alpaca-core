@@ -196,8 +196,12 @@ fn device_type_rejects_non_spec_paths() {
     }
 }
 
+/// Wire field names, and (compile-time) that a client can deserialize the rates.
 #[test]
 fn axis_rates_wire_field_names() {
+    fn assert_deserialize_owned<T: serde::de::DeserializeOwned>() {}
+    assert_deserialize_owned::<AxisRates>();
+
     let json = serde_json::to_value(AxisRates {
         minimum: 0.0,
         maximum: 4.178,

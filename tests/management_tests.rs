@@ -32,8 +32,12 @@ fn api_versions_response() {
     assert_eq!(json["Value"], serde_json::json!([1]));
 }
 
+/// Wire field names, and (compile-time) that a client can deserialize a configured device.
 #[test]
-fn configured_device_serialization() {
+fn configured_device_wire_shape() {
+    fn assert_deserialize_owned<T: serde::de::DeserializeOwned>() {}
+    assert_deserialize_owned::<ConfiguredDevice>();
+
     let device = ConfiguredDevice {
         device_name: "Main Camera".into(),
         device_type: DeviceType::Camera,

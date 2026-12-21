@@ -34,19 +34,29 @@ fn dimensions_are_plane_row_column() {
     assert_eq!(ImageData::I32_2D(vec![]).dimensions(), (0, 0, 0));
 }
 
-/// The JSON image response uses the spec field names `Type`, `Rank` and `Value`.
+/// The JSON image response uses the spec field names `Type`, `Rank` and `Value`, and each
+/// element type puts its pixels in `Value` as nested arrays.
 #[test]
 fn json_image_response_wire_shape() {
-    let resp = ImageData::I32_2D(vec![vec![1, 2, 3], vec![4, 5, 6]]).to_response();
-    let json = serde_json::to_value(&resp).unwrap();
-    assert_eq!(
-        json,
-        serde_json::json!({"Type": 2, "Rank": 2, "Value": [[1, 2, 3], [4, 5, 6]]})
-    );
+    let cases = [
+        (
+            ImageData::I16_2D(vec![vec![1, -2, 3], vec![4, 5, 6]]),
+            serde_json::json!({"Type": 1, "Rank": 2, "Value": [[1, -2, 3], [4, 5, 6]]}),
+        ),
+        (
+            ImageData::I32_2D(vec![vec![1, 2, 3], vec![4, 5, 6]]),
+            serde_json::json!({"Type": 2, "Rank": 2, "Value": [[1, 2, 3], [4, 5, 6]]}),
+        ),
+    ];
+    for (data, expected) in cases {
+        let json = serde_json::to_value(data.to_response()).unwrap();
+        assert_eq!(json, expected, "wire shape of {data:?}");
 
-    let parsed: ImageArrayResponse = serde_json::from_value(json).unwrap();
-    assert_eq!(parsed.image_type, 2);
-    assert_eq!(parsed.rank, 2);
+        let parsed: ImageArrayResponse = serde_json::from_value(json).unwrap();
+        assert_eq!(parsed.image_type, data.image_type());
+        assert_eq!(parsed.rank, data.rank());
+        assert_eq!(parsed.value, expected["Value"]);
+    }
 }
 
 /// Known-answer layout of a 2 x 3 `i16` image: the 44-byte little-endian header

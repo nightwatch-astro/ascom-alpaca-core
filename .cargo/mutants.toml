@@ -1,5 +1,5 @@
 # cargo-mutants configuration. Report-only: nothing in CI gates on the result.
-# Run scoped, e.g.:  cargo mutants --file src/parse.rs --jobs 2 --no-shuffle --timeout 60
+# Run scoped, e.g.:  cargo mutants --file src/registry/client.rs --jobs 2 --no-shuffle --timeout 60
 test_tool = "nextest"
 additional_cargo_args = ["--all-features"]
 exclude_globs = ["tests/**", "examples/**", "benches/**"]

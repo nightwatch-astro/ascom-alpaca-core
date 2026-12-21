@@ -6,7 +6,17 @@ use ascom_alpaca_core::discovery::{validate_probe, DISCOVERY_PROBE};
 use ascom_alpaca_core::types::params::normalize_params;
 use ascom_alpaca_core::types::{AlpacaError, AlpacaResponse, MethodResponse};
 use proptest::prelude::*;
+use proptest::test_runner::RngSeed;
 use std::collections::HashMap;
+
+/// PR runs replay the same inputs every time. `PROPTEST_RNG_SEED` still overrides the seed.
+fn pinned_config() -> ProptestConfig {
+    let mut config = ProptestConfig::default();
+    if matches!(config.rng_seed, RngSeed::Random) {
+        config.rng_seed = RngSeed::Fixed(0x1A6E_B17E);
+    }
+    config
+}
 
 const STANDARD_CODES: [u32; 9] = [
     0x400, 0x401, 0x402, 0x407, 0x408, 0x409, 0x40B, 0x40C, 0x40E,
@@ -22,6 +32,8 @@ fn any_code() -> impl Strategy<Value = u32> {
 }
 
 proptest! {
+    #![proptest_config(pinned_config())]
+
     /// `from_code` classifies every code as the spec says, and `error_code` reports the same
     /// number back (codes above `i32::MAX` wrap, as documented).
     #[test]

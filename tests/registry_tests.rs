@@ -146,12 +146,17 @@ fn transaction_counter_thread_safe() {
 fn client_tracker_timeout_boundaries() {
     let mut tracker = ClientTracker::new();
     tracker.record_activity(1, 149);
+    tracker.record_activity(4, 100);
     tracker.record_activity(2, 150);
     tracker.record_activity(3, 200);
-    assert!(tracker.is_connected(1) && tracker.is_connected(2) && tracker.is_connected(3));
+    assert!([1, 2, 3, 4].into_iter().all(|id| tracker.is_connected(id)));
 
-    assert_eq!(tracker.check_timeouts(250, 100), vec![1]);
+    // Two stale clients expire in one call, whatever order the tracker visits them in.
+    let mut expired = tracker.check_timeouts(250, 100);
+    expired.sort_unstable();
+    assert_eq!(expired, vec![1, 4]);
     assert!(!tracker.is_connected(1));
+    assert!(!tracker.is_connected(4));
     assert!(tracker.is_connected(2));
     assert!(tracker.is_connected(3));
 

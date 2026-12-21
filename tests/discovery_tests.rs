@@ -25,8 +25,12 @@ fn validate_probe_accepts_only_the_exact_probe() {
     }
 }
 
+/// Wire field name, and (compile-time) that a client can deserialize the response.
 #[test]
-fn discovery_response_serialization() {
+fn discovery_response_wire_shape() {
+    fn assert_deserialize_owned<T: serde::de::DeserializeOwned>() {}
+    assert_deserialize_owned::<DiscoveryResponse>();
+
     let resp = DiscoveryResponse { alpaca_port: 32888 };
     let json = serde_json::to_value(&resp).unwrap();
     assert_eq!(json["AlpacaPort"], 32888);

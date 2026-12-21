@@ -89,7 +89,8 @@ jobs:
       # A pull request runs the all-features suite once. The merge queue, a dispatch and main run
       # both feature modes, the doctests nextest skips, and the publish dry run.
       # --profile ci writes JUnit to target/nextest/ci/junit.xml. Each Keep step moves it, so a
-      # step that did not run cannot publish the other mode's report.
+      # step that did not run cannot publish the other mode's report. The files live in RUNNER_TEMP:
+      # a file in the work tree makes the publish dry run fail on uncommitted changes.
       # FUZZ_CASES turns on the generated Bolero cases of tests/fuzz_dispatch.rs. A pull request
       # replays the fixed cases only; the queue, a dispatch and main generate 32 per harness.
       - name: Test (all features)
@@ -100,8 +101,8 @@ jobs:
       - name: Keep JUnit (all features)
         if: ${{ !cancelled() && steps.test-all.outcome != 'skipped' }}
         run: |
-          mkdir -p junit
-          if [ -f target/nextest/ci/junit.xml ]; then mv target/nextest/ci/junit.xml junit/all-features.xml; fi
+          mkdir -p "$RUNNER_TEMP/junit"
+          if [ -f target/nextest/ci/junit.xml ]; then mv target/nextest/ci/junit.xml "$RUNNER_TEMP/junit/all-features.xml"; fi
 
       - name: Test (no default features)
         id: test-default-off
@@ -110,8 +111,8 @@ jobs:
       - name: Keep JUnit (no default features)
         if: ${{ !cancelled() && steps.test-default-off.outcome != 'skipped' }}
         run: |
-          mkdir -p junit
-          if [ -f target/nextest/ci/junit.xml ]; then mv target/nextest/ci/junit.xml junit/no-default-features.xml; fi
+          mkdir -p "$RUNNER_TEMP/junit"
+          if [ -f target/nextest/ci/junit.xml ]; then mv target/nextest/ci/junit.xml "$RUNNER_TEMP/junit/no-default-features.xml"; fi
 
       - name: Doc tests
         if: ${{ github.event_name != 'pull_request' }}
@@ -122,7 +123,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: junit
-          path: junit/*.xml
+          path: ${{ runner.temp }}/junit/*.xml
 
       - name: Verify publishable
         if: ${{ github.event_name != 'pull_request' }}

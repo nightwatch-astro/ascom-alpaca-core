@@ -27,7 +27,11 @@ concurrency:
 
 jobs:
   # Decides which lanes run. The lanes are in .github/ci-lanes.yml.
+  # A bot event on an already merged or closed PR (a label, an edit) starts a run whose merge ref
+  # is gone, so plan fails and the run ends red. Skip such a run: every other job and ci-gate
+  # skip with it, and no merge waits on it.
   plan:
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.state == 'open' }}
     uses: sjors-agentic/ci-workflows/.github/workflows/plan.yml@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
     permissions:
       contents: read
@@ -256,7 +260,7 @@ jobs:
           exit 1
 
   ci-gate:
-    if: ${{ always() }}
+    if: ${{ always() && (github.event_name != 'pull_request' || github.event.pull_request.state == 'open') }}
     needs: [plan, release-guard, lint, test, static, semver-check, validate-specs, conformu, supply-chain, security, secrets-scan, pr-title, heavy]
     uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
     permissions: {}

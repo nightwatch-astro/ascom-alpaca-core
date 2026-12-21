@@ -1,3 +1,5 @@
+//! Management API wire field names (`PascalCase`, with `UniqueID` spelled as the spec does).
+
 use ascom_alpaca_core::management::{ConfiguredDevice, ServerDescription, ServerInfo};
 use ascom_alpaca_core::types::DeviceType;
 
@@ -44,20 +46,4 @@ fn configured_device_serialization() {
     assert_eq!(json["DeviceType"], "camera");
     assert_eq!(json["DeviceNumber"], 0);
     assert_eq!(json["UniqueID"], "cam-001");
-}
-
-#[test]
-fn configured_device_roundtrip() {
-    let device = ConfiguredDevice {
-        device_name: "Dome".into(),
-        device_type: DeviceType::Dome,
-        device_number: 0,
-        unique_id: "dome-001".into(),
-    };
-    let json_str = serde_json::to_string(&device).unwrap();
-    let parsed: ConfiguredDevice = serde_json::from_str(&json_str).unwrap();
-
-    assert_eq!(parsed.device_name, "Dome");
-    assert_eq!(parsed.device_type, DeviceType::Dome);
-    assert_eq!(parsed.unique_id, "dome-001");
 }

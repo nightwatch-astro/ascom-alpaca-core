@@ -1,6 +1,7 @@
-//! Fuzz harnesses. Plain `cargo test` replays a fixed table of inputs, so PR runs are
-//! deterministic. `cargo bolero test fuzz_imagebytes_decode` (or setting
-//! `BOLERO_RANDOM_ITERATIONS`) explores random inputs through the same checks.
+//! Fuzz harnesses. Each `fuzz_*` test first replays a small fixed corpus through its check
+//! (so a named target always executes its assertions, and PR runs are deterministic), then
+//! runs `bolero::check!` with random iterations off. `cargo bolero test <target>` explores
+//! random inputs through the same checks.
 #![cfg(feature = "camera")]
 // Header fields are i32 on the wire; every value cast here is a u8 or a small sum.
 #![allow(clippy::cast_possible_wrap, clippy::cast_possible_truncation)]
@@ -126,7 +127,8 @@ fn check_valid_frame(f: &ValidFrame) {
             rank,
             dims.0 as i32,
             dims.1 as i32,
-            dims.2 as i32,
+            // Rank two writes zero in the third dimension slot.
+            if rank == 3 { dims.2 as i32 } else { 0 },
         ],
         HEADER_LEN,
         &payload,
@@ -282,20 +284,13 @@ fn fixed_valid_frames() -> Vec<ValidFrame> {
     frames
 }
 
-#[test]
-fn fixed_valid_frames_decode() {
-    for frame in fixed_valid_frames() {
-        check_valid_frame(&frame);
-    }
-}
-
-#[test]
-fn fixed_arbitrary_frames_replay() {
+fn fixed_arbitrary_frames() -> Vec<Frame> {
+    let mut frames = Vec::new();
     for data_start in 0..4 {
         for image_type in 0..5 {
             for rank in 0..4 {
                 for cut in 0..3 {
-                    check_arbitrary_frame(&Frame {
+                    frames.push(Frame {
                         version: 1,
                         error_number: 0,
                         client_tx: 3,
@@ -314,32 +309,36 @@ fn fixed_arbitrary_frames_replay() {
             }
         }
     }
+    frames
 }
 
-#[test]
-fn fixed_paths_replay() {
+fn fixed_path_inputs() -> Vec<String> {
+    let mut paths = Vec::new();
     for pick in 0..=10u8 {
         for edit in 0..5u8 {
-            let input = PathInput {
-                pick,
-                edit,
-                text: "x/".into(),
-            };
-            check_path(&input.path());
+            paths.push(
+                PathInput {
+                    pick,
+                    edit,
+                    text: "x/".into(),
+                }
+                .path(),
+            );
         }
     }
-    for (path, device_type) in PATHS {
-        assert_eq!(DeviceType::from_path(path), Some(device_type));
-    }
-    for path in ["", "camera/0", "Camera", "filter_wheel", "focus", "cameras"] {
-        check_path(path);
-    }
+    paths.extend(["", "camera/0", "Camera", "filter_wheel", "focus", "cameras"].map(String::from));
+    paths
 }
 
-/// Random exploration is off in PR runs (`with_iterations(0)`); set
-/// `BOLERO_RANDOM_ITERATIONS` or run `cargo bolero test` to explore.
+/// Random exploration is off in PR runs (`with_iterations(0)`); run `cargo bolero test`
+/// to explore.
 #[test]
 fn fuzz_imagebytes_valid_frame() {
+    let frames = fixed_valid_frames();
+    assert_eq!(frames.len(), 7);
+    for frame in &frames {
+        check_valid_frame(frame);
+    }
     bolero::check!()
         .with_type::<ValidFrame>()
         .with_iterations(0)
@@ -348,6 +347,11 @@ fn fuzz_imagebytes_valid_frame() {
 
 #[test]
 fn fuzz_imagebytes_decode() {
+    let frames = fixed_arbitrary_frames();
+    assert_eq!(frames.len(), 240);
+    for frame in &frames {
+        check_arbitrary_frame(frame);
+    }
     bolero::check!()
         .with_type::<Frame>()
         .with_iterations(0)
@@ -356,6 +360,14 @@ fn fuzz_imagebytes_decode() {
 
 #[test]
 fn fuzz_device_type_from_path() {
+    for (path, device_type) in PATHS {
+        assert_eq!(DeviceType::from_path(path), Some(device_type));
+    }
+    let paths = fixed_path_inputs();
+    assert_eq!(paths.len(), 61);
+    for path in &paths {
+        check_path(path);
+    }
     bolero::check!()
         .with_type::<PathInput>()
         .with_iterations(0)

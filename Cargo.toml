@@ -22,7 +22,7 @@ tiny_http = { version = "0.12", optional = true }
 
 [dev-dependencies]
 insta = { version = "1", features = ["json"] }
-# Fuzz harnesses (tests/fuzz_*.rs): plain `cargo test` replays a bounded run; `cargo bolero test` fuzzes.
+# Fuzz harnesses (tests/fuzz_*.rs): each fuzz_* test replays a fixed corpus; `cargo bolero test` fuzzes.
 bolero = "0.13.7"
 # Property tests (tests/properties.rs, tests/image_properties.rs).
 proptest = "1"

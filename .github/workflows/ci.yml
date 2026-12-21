@@ -27,7 +27,11 @@ concurrency:
 
 jobs:
   # Decides which lanes run. The lanes are in .github/ci-lanes.yml.
+  # A bot event on an already merged or closed PR (a label, an edit) starts a run whose merge ref
+  # is gone, so plan fails and the run ends red. Skip such a run: every other job and ci-gate
+  # skip with it, and no merge waits on it.
   plan:
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.state == 'open' }}
     uses: sjors-agentic/ci-workflows/.github/workflows/plan.yml@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
     permissions:
       contents: read
@@ -36,6 +40,9 @@ jobs:
       # and the branch pattern to tell it from any other PR.
       bot-login: ${{ vars.RELEASE_APP_BOT_LOGIN }}
       release-pr-head-ref: "release-please--*"
+      # A release PR that changes only the changelog and manifest runs lint and, here, the
+      # supply-chain audit and dependency review too. Any other release PR runs every lane.
+      release-pr-lanes: '["lint", "supply-chain"]'
 
   # The crate has no Cargo.lock, so the built-in Rust checks (clippy --locked) cannot run.
   # fmt and clippy stay in the static job; this job runs the repository's pre-commit hooks.
@@ -48,7 +55,7 @@ jobs:
     with:
       languages: '["auto", "!rust"]'
 
-  # The next five jobs stay local. The crate has no Cargo.lock, so the shared test.yml
+  # The next four jobs and conformu stay local. The crate has no Cargo.lock, so the shared test.yml
   # (nextest --locked) cannot run it, and no block covers semver checks, OpenAPI spec validation
   # or ConformU.
   test:
@@ -79,10 +86,47 @@ jobs:
           install: none
           cargo-tools: cargo-nextest
 
-      - run: cargo nextest run --all-features
-      - run: cargo nextest run --no-default-features
+      # A pull request runs the all-features suite once. The merge queue, a dispatch and main run
+      # both feature modes, the doctests nextest skips, and the publish dry run.
+      # --profile ci writes JUnit to target/nextest/ci/junit.xml. Each Keep step moves it, so a
+      # step that did not run cannot publish the other mode's report. The files live in RUNNER_TEMP:
+      # a file in the work tree makes the publish dry run fail on uncommitted changes.
+      # FUZZ_CASES turns on the generated Bolero cases of tests/fuzz_dispatch.rs. A pull request
+      # replays the fixed cases only; the queue, a dispatch and main generate 32 per harness.
+      - name: Test (all features)
+        id: test-all
+        env:
+          FUZZ_CASES: ${{ github.event_name == 'pull_request' && '0' || '32' }}
+        run: cargo nextest run --all-features --profile ci
+      - name: Keep JUnit (all features)
+        if: ${{ !cancelled() && steps.test-all.outcome != 'skipped' }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/junit"
+          if [ -f target/nextest/ci/junit.xml ]; then mv target/nextest/ci/junit.xml "$RUNNER_TEMP/junit/all-features.xml"; fi
+
+      - name: Test (no default features)
+        id: test-default-off
+        if: ${{ github.event_name != 'pull_request' }}
+        run: cargo nextest run --no-default-features --profile ci
+      - name: Keep JUnit (no default features)
+        if: ${{ !cancelled() && steps.test-default-off.outcome != 'skipped' }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/junit"
+          if [ -f target/nextest/ci/junit.xml ]; then mv target/nextest/ci/junit.xml "$RUNNER_TEMP/junit/no-default-features.xml"; fi
+
+      - name: Doc tests
+        if: ${{ github.event_name != 'pull_request' }}
+        run: cargo test --doc --all-features
+
+      - name: Upload JUnit
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: junit
+          path: ${{ runner.temp }}/junit/*.xml
 
       - name: Verify publishable
+        if: ${{ github.event_name != 'pull_request' }}
         run: cargo publish --dry-run
 
   static:
@@ -154,118 +198,23 @@ jobs:
       - run: npx @scalar/cli document validate tests/fixtures/AlpacaDeviceAPI_v1.yaml
       - run: npx @scalar/cli document validate tests/fixtures/AlpacaManagementAPI_v1.yaml
 
-  # Picks the ConformU device tests the pull request affects (.github/scripts/conformu-filter.sh).
-  conformu-filter:
+  # ConformU device conformance (.github/workflows/conformu.yml). A pull request runs the legs
+  # it touches and never telescope-pier (7 minute meridian wait). The merge queue and a dispatch
+  # run every leg in parallel, pier included. The heavy tier runs every leg too.
+  conformu:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).conformu }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    uses: ./.github/workflows/conformu.yml
     permissions:
       contents: read
-    outputs:
-      devices: ${{ steps.filter.outputs.devices }}
-      any_changed: ${{ steps.filter.outputs.any_changed }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 2
-          persist-credentials: false
+    with:
+      mode: ${{ github.event_name == 'pull_request' && 'affected' || 'all' }}
+      # heavy.yml calls the same workflow in the same run on a dispatch or a ci:heavy pull request.
+      artifact-prefix: conformu
 
-      - name: Determine affected devices
-        id: filter
-        run: bash .github/scripts/conformu-filter.sh
-
-  conformu:
-    needs: [plan, conformu-filter]
-    if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).conformu && needs.conformu-filter.outputs.any_changed == 'true' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.conformu-filter.outputs.devices) }}
-    env:
-      CONFORMU_VERSION: "4.2.1"
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-        with:
-          toolchain: stable
-
-      - name: Cache cargo build
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            target
-            ~/.cargo/registry
-            ~/.cargo/git
-          key: conformu-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
-
-      - name: Cache ConformU
-        id: conformu-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          # The whole extracted tree, not just the binary: the tarball ships 418
-          # runtime files including libsofa.so, which ConformU dlopens for
-          # telescope coordinate transforms. Caching the binary alone made every
-          # cache hit skip the download and fail with DllNotFoundException.
-          path: conformu-dist
-          key: conformu-v${{ env.CONFORMU_VERSION }}-linux-x64-v2
-
-      - name: Download ConformU
-        if: steps.conformu-cache.outputs.cache-hit != 'true'
-        run: |
-          mkdir -p conformu-dist
-          curl -sL "https://github.com/ASCOMInitiative/ConformU/releases/download/v${CONFORMU_VERSION}/conformu.linux-x64.tar.xz" \
-            | tar xJf - -C conformu-dist
-          chmod +x conformu-dist/conformu
-
-      - name: Add ConformU to PATH
-        run: |
-          echo "$PWD/conformu-dist" >> "$GITHUB_PATH"
-          echo "LD_LIBRARY_PATH=$PWD/conformu-dist${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
-
-      - name: Build and start test harness
-        run: |
-          cargo build --example conformu_harness --features conformu --release
-          cargo run --example conformu_harness --features conformu --release &
-          sleep 3
-          curl -sf http://127.0.0.1:32888/management/apiversions || (echo "Harness failed to start" && exit 1)
-
-      - name: Prepare settings
-        env:
-          DEVICE: ${{ matrix.device }}
-          SETTINGS: ${{ matrix.settings }}
-        run: bash .github/scripts/conformu-prepare.sh
-
-      - name: Run ConformU
-        env:
-          NAME: ${{ matrix.name }}
-        run: |
-          conformu conformance-settings \
-            --settingsfile conformu-active-settings.json \
-            --resultsfile "conformu-${NAME}.json" \
-            --logfilename "conformu-${NAME}.log" \
-            || true
-
-      - name: Check results
-        env:
-          NAME: ${{ matrix.name }}
-        run: bash .github/scripts/conformu-check.sh
-
-      - name: Upload results
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: conformu-${{ matrix.name }}
-          path: |
-            conformu-*.json
-            conformu-*.log
-
+  # supply-chain.yml audits the checkout it makes of the PR merge ref and has no ref input, so it
+  # cannot scan the exact release head. The release gate (heavy-gate) therefore does not cover the
+  # dependency audit; release-pr-lanes above keeps this lane on a changelog-only release PR.
   supply-chain:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['supply-chain'] }}
@@ -329,7 +278,7 @@ jobs:
           exit 1
 
   ci-gate:
-    if: ${{ always() }}
+    if: ${{ always() && (github.event_name != 'pull_request' || github.event.pull_request.state == 'open') }}
     needs: [plan, release-guard, lint, test, static, semver-check, validate-specs, conformu, supply-chain, security, secrets-scan, pr-title, heavy]
     uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
     permissions: {}

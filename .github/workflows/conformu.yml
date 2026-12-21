@@ -1,0 +1,151 @@
+# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in sjors-agentic/ci-workflows.
+#
+# ConformU device conformance. Called by ci.yml (the conformu lane) and heavy.yml.
+#   mode affected: the legs a pull request touches, without telescope-pier.
+#   mode all: every leg in parallel, telescope-pier included (7 minute meridian wait). The merge
+#             queue, the heavy tier (nightly, release PR, ci:heavy) and a dispatch use it.
+# The jobs run on ubuntu-latest; routing is best-effort and this repository passes no runner input.
+name: conformu
+
+on:
+  workflow_call:
+    inputs:
+      mode:
+        description: "affected: the legs the pull request touches, never pier. all: every leg."
+        type: string
+        required: true
+      artifact-prefix:
+        description: >-
+          Prefix of the result artifact names. A run takes each artifact name once, so each
+          caller in the same run needs its own prefix.
+        type: string
+        required: true
+      ref:
+        description: Commit to test. Empty checks out the event's default ref.
+        type: string
+        default: ""
+
+permissions: {}
+
+jobs:
+  select:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      devices: ${{ steps.filter.outputs.devices }}
+      any_changed: ${{ steps.filter.outputs.any_changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Pick the device legs
+        id: filter
+        env:
+          CONFORMU_MODE: ${{ inputs.mode }}
+        run: bash .github/scripts/conformu-filter.sh
+
+  conformu:
+    name: conformu (${{ matrix.name }})
+    needs: select
+    if: ${{ needs.select.outputs.any_changed == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.select.outputs.devices) }}
+    env:
+      CONFORMU_VERSION: "4.2.1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+
+      # Cargo cache through setup-ci (docs/caching.md): rust-cache on hosted runners, saved by
+      # trusted runs only. The crate has no Cargo.lock, so the old key hashed nothing.
+      - uses: sjors-agentic/ci-workflows/actions/setup-ci@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
+        with:
+          install: none
+
+      # Compile the harness in the background while ConformU restores from the cache or downloads.
+      # "Build and start test harness" runs the same cargo build: it waits on cargo's build
+      # directory lock until this one ends, and repeats it, visibly, if this one failed.
+      - name: Start the harness build
+        run: cargo build --example conformu_harness --features conformu --release > harness-build.log 2>&1 &
+
+      - name: Cache ConformU
+        id: conformu-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          # The whole extracted tree, not just the binary: the tarball ships 418
+          # runtime files including libsofa.so, which ConformU dlopens for
+          # telescope coordinate transforms. Caching the binary alone made every
+          # cache hit skip the download and fail with DllNotFoundException.
+          path: conformu-dist
+          key: conformu-v${{ env.CONFORMU_VERSION }}-linux-x64-v2
+
+      - name: Download ConformU
+        if: steps.conformu-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p conformu-dist
+          curl -sL "https://github.com/ASCOMInitiative/ConformU/releases/download/v${CONFORMU_VERSION}/conformu.linux-x64.tar.xz" \
+            | tar xJf - -C conformu-dist
+          chmod +x conformu-dist/conformu
+
+      - name: Add ConformU to PATH
+        run: |
+          echo "$PWD/conformu-dist" >> "$GITHUB_PATH"
+          echo "LD_LIBRARY_PATH=$PWD/conformu-dist${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
+
+      - name: Build and start test harness
+        run: |
+          cargo build --example conformu_harness --features conformu --release
+          cargo run --example conformu_harness --features conformu --release &
+          # Poll for up to 30 s instead of a fixed sleep.
+          for _ in $(seq 1 60); do
+            curl -sf http://127.0.0.1:32888/management/apiversions && exit 0
+            sleep 0.5
+          done
+          echo "Harness failed to start"
+          exit 1
+
+      - name: Prepare settings
+        env:
+          DEVICE: ${{ matrix.device }}
+          SETTINGS: ${{ matrix.settings }}
+        run: bash .github/scripts/conformu-prepare.sh
+
+      - name: Run ConformU
+        env:
+          NAME: ${{ matrix.name }}
+        run: |
+          conformu conformance-settings \
+            --settingsfile conformu-active-settings.json \
+            --resultsfile "conformu-${NAME}.json" \
+            --logfilename "conformu-${NAME}.log" \
+            || true
+
+      - name: Check results
+        env:
+          NAME: ${{ matrix.name }}
+        run: bash .github/scripts/conformu-check.sh
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ inputs.artifact-prefix }}-${{ matrix.name }}
+          path: |
+            conformu-*.json
+            conformu-*.log

@@ -1,36 +1,60 @@
 lanes:
   lint: {tier: pr, events: [pull_request]}
-  # Everything but documentation and CI files, so a path nobody mapped (a new build.rs, a
-  # rust-toolchain.toml, a benches directory) runs the Rust checks instead of being skipped. A
-  # docs-only pull request skips test and static. The queue, main and a dispatch run them whatever
-  # changed (force below). The CI files that change what these jobs run come back in.
+  # Every path except the known non-inputs, listed by exact name or a narrow glob, so a path nobody
+  # mapped (a new build.rs, a rust-toolchain.toml, a benches directory, src/new-format.md, an
+  # unknown file under .github) runs the Rust checks instead of being skipped. A pull request that
+  # changes only the listed documentation, release-please, issue-template or unrelated workflow
+  # files skips test and static. The queue, main and a dispatch run them whatever changed (force
+  # below). ci.yml, ci-lanes.yml and heavy.yml are not listed, so they run both jobs.
   # A pull request runs the all-features suite; the queue adds the other mode, doctests and the
   # publish dry run.
   test:
     paths:
       - "**"
-      - "!docs/**"
-      - "!**/*.md"
-      - "!LICENSE*"
+      - "!README.md"
+      - "!CHANGELOG.md"
+      - "!CLA.md"
+      - "!CONTRIBUTING.md"
+      - "!LICENSE"
+      - "!docs/architecture.md"
       - "!release-please-config.json"
       - "!.release-please-manifest.json"
-      - "!.github/**"
-      - ".github/ci-lanes.yml"
-      - ".github/workflows/ci.yml"
-      - ".github/workflows/heavy.yml"
-  # fmt, clippy and the feature checks.
+      - "!.github/CODEOWNERS"
+      - "!.github/pull_request_template.md"
+      - "!.github/renovate.json5"
+      - "!.github/release-families.yml"
+      - "!.github/ISSUE_TEMPLATE/*.yml"
+      - "!.github/workflows/codeql.yml"
+      - "!.github/workflows/nightly.yml"
+      - "!.github/workflows/publish-dry-run.yml"
+      - "!.github/workflows/release.yml"
+      - "!.github/workflows/conformu.yml"
+      - "!.github/scripts/conformu-*.sh"
+      - "!.github/conformu-settings/*.json"
+  # fmt, clippy and the feature checks: the same inputs as test.
   static:
     paths:
       - "**"
-      - "!docs/**"
-      - "!**/*.md"
-      - "!LICENSE*"
+      - "!README.md"
+      - "!CHANGELOG.md"
+      - "!CLA.md"
+      - "!CONTRIBUTING.md"
+      - "!LICENSE"
+      - "!docs/architecture.md"
       - "!release-please-config.json"
       - "!.release-please-manifest.json"
-      - "!.github/**"
-      - ".github/ci-lanes.yml"
-      - ".github/workflows/ci.yml"
-      - ".github/workflows/heavy.yml"
+      - "!.github/CODEOWNERS"
+      - "!.github/pull_request_template.md"
+      - "!.github/renovate.json5"
+      - "!.github/release-families.yml"
+      - "!.github/ISSUE_TEMPLATE/*.yml"
+      - "!.github/workflows/codeql.yml"
+      - "!.github/workflows/nightly.yml"
+      - "!.github/workflows/publish-dry-run.yml"
+      - "!.github/workflows/release.yml"
+      - "!.github/workflows/conformu.yml"
+      - "!.github/scripts/conformu-*.sh"
+      - "!.github/conformu-settings/*.json"
   semver-check:
     events: [pull_request]
     paths: ["src/**", "Cargo.toml", "Cargo.lock", "build.rs"]
@@ -41,24 +65,38 @@ lanes:
       - "tests/fixtures/AlpacaManagementAPI_v1.yaml"
       - ".github/ci-lanes.yml"
       - ".github/workflows/ci.yml"
-  # The harness builds from every file of the crate except tests, so the lane takes everything
-  # that is not documentation, a test or a CI file. conformu-filter.sh ignores the same paths and
-  # maps the rest to devices; a path it cannot map runs every leg except pier. Keep the two
-  # exclusion lists equal, or a selected lane can end with no leg. A pull request runs the
-  # affected legs without pier; the queue and a dispatch run every leg (force below).
-  # Not on push to main: the queue already ran every leg on that commit.
+  # The harness builds from every file of the crate except tests, so the lane takes every path
+  # but the known non-inputs, listed by exact name or a narrow glob. A changed ci.yml or
+  # ci-lanes.yml selects it (ci.yml sets the mode), and so does a path nobody has seen.
+  # conformu-filter.sh excludes the same paths and maps the rest to devices; a path it cannot map
+  # runs every leg except pier. Keep the two exclusion lists equal, or a selected lane can end with
+  # no leg. A pull request runs the affected legs without pier; the queue and a dispatch run every
+  # leg (force below). Not on push to main: the queue already ran every leg on that commit.
   conformu:
     events: [pull_request, merge_group, workflow_dispatch]
     paths:
       - "**"
-      - "!docs/**"
-      - "!tests/**"
-      - "!**/*.md"
-      - "!LICENSE*"
-      - "!.github/**"
-      - ".github/scripts/conformu-*.sh"
-      - ".github/conformu-settings/**"
-      - ".github/workflows/conformu.yml"
+      - "!README.md"
+      - "!CHANGELOG.md"
+      - "!CLA.md"
+      - "!CONTRIBUTING.md"
+      - "!LICENSE"
+      - "!docs/architecture.md"
+      - "!release-please-config.json"
+      - "!.release-please-manifest.json"
+      - "!tests/*.rs"
+      - "!tests/common/*.rs"
+      - "!tests/fixtures/AlpacaDeviceAPI_v1.yaml"
+      - "!tests/fixtures/AlpacaManagementAPI_v1.yaml"
+      - "!.github/CODEOWNERS"
+      - "!.github/pull_request_template.md"
+      - "!.github/renovate.json5"
+      - "!.github/release-families.yml"
+      - "!.github/ISSUE_TEMPLATE/*.yml"
+      - "!.github/workflows/codeql.yml"
+      - "!.github/workflows/nightly.yml"
+      - "!.github/workflows/publish-dry-run.yml"
+      - "!.github/workflows/release.yml"
   # The heavy tier: release verification. No paths: a heavy lane takes none.
   heavy:
     tier: heavy

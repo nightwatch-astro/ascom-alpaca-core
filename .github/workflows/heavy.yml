@@ -53,13 +53,14 @@ jobs:
       - name: Package
         run: cargo package
 
-  # Every device leg in parallel, on the exact PR head. Pull requests skip telescope-pier.
+  # Every device leg in parallel, telescope-pier included, on the exact PR head.
   conformu:
     uses: ./.github/workflows/conformu.yml
     permissions:
       contents: read
     with:
       mode: all
+      artifact-prefix: conformu-heavy
       ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
   # A plain job that fails unless every heavy job succeeded, so a skipped heavy job fails it too.

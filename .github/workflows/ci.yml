@@ -196,6 +196,8 @@ jobs:
       contents: read
     with:
       mode: ${{ github.event_name == 'pull_request' && 'affected' || 'all' }}
+      # heavy.yml calls the same workflow in the same run on a dispatch or a ci:heavy pull request.
+      artifact-prefix: conformu
 
   supply-chain:
     needs: plan

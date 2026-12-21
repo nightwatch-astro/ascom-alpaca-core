@@ -14,6 +14,12 @@ on:
         description: "affected: the legs the pull request touches, never pier. all: every leg."
         type: string
         required: true
+      artifact-prefix:
+        description: >-
+          Prefix of the result artifact names. A run takes each artifact name once, so each
+          caller in the same run needs its own prefix.
+        type: string
+        required: true
       ref:
         description: Commit to test. Empty checks out the event's default ref.
         type: string
@@ -128,7 +134,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: conformu-${{ matrix.name }}
+          name: ${{ inputs.artifact-prefix }}-${{ matrix.name }}
           path: |
             conformu-*.json
             conformu-*.log

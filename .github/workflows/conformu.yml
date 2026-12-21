@@ -66,14 +66,11 @@ jobs:
         with:
           toolchain: stable
 
-      - name: Cache cargo build
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # Cargo cache through setup-ci (docs/caching.md): rust-cache on hosted runners, saved by
+      # trusted runs only. The crate has no Cargo.lock, so the old key hashed nothing.
+      - uses: sjors-agentic/ci-workflows/actions/setup-ci@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
         with:
-          path: |
-            target
-            ~/.cargo/registry
-            ~/.cargo/git
-          key: conformu-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          install: none
 
       - name: Cache ConformU
         id: conformu-cache

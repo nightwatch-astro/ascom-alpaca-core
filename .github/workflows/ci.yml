@@ -40,6 +40,9 @@ jobs:
       # and the branch pattern to tell it from any other PR.
       bot-login: ${{ vars.RELEASE_APP_BOT_LOGIN }}
       release-pr-head-ref: "release-please--*"
+      # A release PR that changes only the changelog and manifest runs lint and, here, the
+      # supply-chain audit and dependency review too. Any other release PR runs every lane.
+      release-pr-lanes: '["lint", "supply-chain"]'
 
   # The crate has no Cargo.lock, so the built-in Rust checks (clippy --locked) cannot run.
   # fmt and clippy stay in the static job; this job runs the repository's pre-commit hooks.
@@ -208,6 +211,9 @@ jobs:
       # heavy.yml calls the same workflow in the same run on a dispatch or a ci:heavy pull request.
       artifact-prefix: conformu
 
+  # supply-chain.yml audits the checkout it makes of the PR merge ref and has no ref input, so it
+  # cannot scan the exact release head. The release gate (heavy-gate) therefore does not cover the
+  # dependency audit; release-pr-lanes above keeps this lane on a changelog-only release PR.
   supply-chain:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['supply-chain'] }}

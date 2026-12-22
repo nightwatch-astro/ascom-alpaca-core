@@ -4,8 +4,11 @@ lanes:
   # mapped (a new build.rs, a rust-toolchain.toml, a benches directory, src/new-format.md, an
   # unknown file under .github) runs the Rust checks instead of being skipped. A pull request that
   # changes only the listed documentation, release-please, issue-template or unrelated workflow
-  # files skips test and static. The queue, main and a dispatch run them whatever changed (force
-  # below). ci.yml, ci-lanes.yml and heavy.yml are not listed, so they run both jobs.
+  # files skips test. The queue, main and a dispatch run it whatever changed (force below).
+  # ci.yml, ci-lanes.yml and heavy.yml are not listed, so they run it.
+  # The test job holds fmt, clippy, the feature builds, the semver check, the OpenAPI spec
+  # validation and the publish dry run of release.yml as steps. So release.yml,
+  # release-families.yml and the release manifest are not listed: a change to them runs it.
   # A pull request runs the all-features suite; the queue adds the other mode, doctests and the
   # publish dry run.
   test:
@@ -18,53 +21,15 @@ lanes:
       - "!LICENSE"
       - "!docs/architecture.md"
       - "!release-please-config.json"
-      - "!.release-please-manifest.json"
       - "!.github/CODEOWNERS"
       - "!.github/pull_request_template.md"
       - "!.github/renovate.json5"
-      - "!.github/release-families.yml"
       - "!.github/ISSUE_TEMPLATE/*.yml"
       - "!.github/workflows/codeql.yml"
       - "!.github/workflows/nightly.yml"
-      - "!.github/workflows/publish-dry-run.yml"
-      - "!.github/workflows/release.yml"
       - "!.github/workflows/conformu.yml"
       - "!.github/scripts/conformu-*.sh"
       - "!.github/conformu-settings/*.json"
-  # fmt, clippy and the feature checks: the same inputs as test.
-  static:
-    paths:
-      - "**"
-      - "!README.md"
-      - "!CHANGELOG.md"
-      - "!CLA.md"
-      - "!CONTRIBUTING.md"
-      - "!LICENSE"
-      - "!docs/architecture.md"
-      - "!release-please-config.json"
-      - "!.release-please-manifest.json"
-      - "!.github/CODEOWNERS"
-      - "!.github/pull_request_template.md"
-      - "!.github/renovate.json5"
-      - "!.github/release-families.yml"
-      - "!.github/ISSUE_TEMPLATE/*.yml"
-      - "!.github/workflows/codeql.yml"
-      - "!.github/workflows/nightly.yml"
-      - "!.github/workflows/publish-dry-run.yml"
-      - "!.github/workflows/release.yml"
-      - "!.github/workflows/conformu.yml"
-      - "!.github/scripts/conformu-*.sh"
-      - "!.github/conformu-settings/*.json"
-  semver-check:
-    events: [pull_request]
-    paths: ["src/**", "Cargo.toml", "Cargo.lock", "build.rs"]
-  # The vendored specs and the setup that validates them. The queue and main validate always.
-  validate-specs:
-    paths:
-      - "tests/fixtures/AlpacaDeviceAPI_v1.yaml"
-      - "tests/fixtures/AlpacaManagementAPI_v1.yaml"
-      - ".github/ci-lanes.yml"
-      - ".github/workflows/ci.yml"
   # The harness builds from every file of the crate except tests, so the lane takes every path
   # but the known non-inputs, listed by exact name or a narrow glob. A changed ci.yml or
   # ci-lanes.yml selects it (ci.yml sets the mode), and so does a path nobody has seen.

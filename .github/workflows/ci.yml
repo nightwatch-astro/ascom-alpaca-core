@@ -55,14 +55,16 @@ jobs:
     with:
       languages: '["auto", "!rust"]'
 
-  # The next four jobs and conformu stay local. The crate has no Cargo.lock, so the shared test.yml
-  # (nextest --locked) cannot run it, and no block covers semver checks, OpenAPI spec validation
-  # or ConformU.
+  # test and conformu stay local. The crate has no Cargo.lock, so the shared test.yml
+  # (nextest --locked) cannot run it, and no block covers semver checks, OpenAPI spec validation,
+  # the publish dry run or ConformU. test holds every Rust and spec check as a step (fmt, clippy,
+  # feature builds, semver, OpenAPI specs, tests, publish dry runs): one runner, one checkout and
+  # one toolchain instead of four jobs. Each step fails the job, and so ci-gate, as its job did.
   test:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).test }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       contents: read
     env:
@@ -78,6 +80,7 @@ jobs:
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: stable
+          components: rustfmt, clippy
 
       # Caches follow sjors-agentic/ci-workflows docs/caching.md: rust-cache on hosted runners.
       # Only trusted runs save.
@@ -85,6 +88,41 @@ jobs:
         with:
           install: none
           cargo-tools: cargo-nextest
+
+      # The publish dry run rehearses .github/workflows/release.yml on a pull request. It runs
+      # first, before any step writes into the work tree (cargo publish refuses a dirty one).
+      # It publishes nothing and holds no id-token. On a release PR the version is new, so cargo
+      # packages and verifies the crate. On another PR crates.io already has the version, so the
+      # plan skips it with a notice and the guard, channel and plan steps still run. The job stays
+      # on ubuntu-latest: publish-crates refuses any other runner.
+      - name: The tag a release of this version gets
+        id: tag
+        if: ${{ github.event_name == 'pull_request' }}
+        run: |
+          set -euo pipefail
+          version=$(jq -er '."."' .release-please-manifest.json)
+          echo "tag=v${version}" >> "$GITHUB_OUTPUT"
+      - name: Publish dry run (release.yml)
+        if: ${{ github.event_name == 'pull_request' }}
+        uses: sjors-agentic/ci-workflows/actions/publish-crates@c0ab315ba374e21946ec9eeff203a073beb53b7f # v3.2.0
+        with:
+          tag: ${{ steps.tag.outputs.tag }}
+          environment: release
+          dry-run: "true"
+
+      - name: Clippy
+        if: ${{ github.event_name == 'pull_request' }}
+        run: cargo clippy --all-features --all-targets -- -D warnings
+      - name: Format
+        if: ${{ github.event_name == 'pull_request' }}
+        run: cargo fmt --check
+      - name: Feature builds
+        run: |
+          cargo check --no-default-features
+          cargo check --no-default-features --features safety_monitor
+          cargo check --no-default-features --features camera
+          cargo check --no-default-features --features telescope
+          cargo check --no-default-features --features dome
 
       # A pull request runs the all-features suite once. The merge queue, a dispatch and main run
       # both feature modes, the doctests nextest skips, and the publish dry run.
@@ -129,74 +167,20 @@ jobs:
         if: ${{ github.event_name != 'pull_request' }}
         run: cargo publish --dry-run
 
-  static:
-    name: fmt · clippy · features
-    needs: plan
-    if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).static }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: read
-    env:
-      CARGO_TERM_COLOR: always
-      CARGO_INCREMENTAL: "0"
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-        with:
-          toolchain: stable
-          components: rustfmt, clippy
-
-      - uses: sjors-agentic/ci-workflows/actions/setup-ci@c0ab315ba374e21946ec9eeff203a073beb53b7f # v3.2.0
-        with:
-          install: none
-
-      - name: Clippy
+      # A pull request checks the public API against the last release. The queue and main do not.
+      - name: Semver check
         if: ${{ github.event_name == 'pull_request' }}
-        run: cargo clippy --all-features --all-targets -- -D warnings
-      - name: Format
-        if: ${{ github.event_name == 'pull_request' }}
-        run: cargo fmt --check
-      - run: cargo check --no-default-features
-      - run: cargo check --no-default-features --features safety_monitor
-      - run: cargo check --no-default-features --features camera
-      - run: cargo check --no-default-features --features telescope
-      - run: cargo check --no-default-features --features dome
+        uses: obi1kenobi/cargo-semver-checks-action@ca1782ea2c032f531b2c3fc696c447fa4962536d # v2
 
-  semver-check:
-    needs: plan
-    if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['semver-check'] }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: obi1kenobi/cargo-semver-checks-action@ca1782ea2c032f531b2c3fc696c447fa4962536d # v2
-
-  validate-specs:
-    needs: plan
-    if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['validate-specs'] }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      # The vendored OpenAPI specs.
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 20
           package-manager-cache: false
-      - run: npx @scalar/cli document validate tests/fixtures/AlpacaDeviceAPI_v1.yaml
-      - run: npx @scalar/cli document validate tests/fixtures/AlpacaManagementAPI_v1.yaml
+      - name: Validate the device API spec
+        run: npx @scalar/cli document validate tests/fixtures/AlpacaDeviceAPI_v1.yaml
+      - name: Validate the management API spec
+        run: npx @scalar/cli document validate tests/fixtures/AlpacaManagementAPI_v1.yaml
 
   # ConformU device conformance (.github/workflows/conformu.yml). A pull request runs the legs
   # it touches and never telescope-pier (7 minute meridian wait). The merge queue runs every leg
@@ -280,7 +264,7 @@ jobs:
 
   ci-gate:
     if: ${{ always() && (github.event_name != 'pull_request' || github.event.pull_request.state == 'open') }}
-    needs: [plan, release-guard, lint, test, static, semver-check, validate-specs, conformu, supply-chain, security, secrets-scan, pr-title, heavy]
+    needs: [plan, release-guard, lint, test, conformu, supply-chain, security, secrets-scan, pr-title, heavy]
     uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@c0ab315ba374e21946ec9eeff203a073beb53b7f # v3.2.0
     permissions: {}
     with:

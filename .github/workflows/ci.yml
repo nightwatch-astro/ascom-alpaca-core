@@ -93,21 +93,31 @@ jobs:
           cargo-tools: cargo-nextest
 
       # Two checks keep the old path rules of the jobs that became steps. On a pull request, the
-      # publish dry run runs only when the PR changes its release path (the six paths of the deleted
-      # publish-dry-run.yml, and this file, which now holds the steps), so a crates.io index outage
-      # cannot block an unrelated source change. The semver check runs when the PR changes src/**,
-      # Cargo.toml, Cargo.lock or build.rs (the old lane's paths). Other events run the semver check
-      # every time, as the plan forced the old lane there. --no-renames lists both sides of a rename.
+      # publish dry run runs only when the PR changes its release path: the paths of the deleted
+      # publish-dry-run.yml, with ci.yml (which now holds the steps) in place of the workflow's own
+      # file. A crates.io index outage then cannot block an unrelated source change. The semver
+      # check runs when the PR changes src, Cargo.toml, Cargo.lock or build.rs (the old lane's
+      # paths). Other events run the semver check every time, as the plan forced the old lane there.
+      # Git filters the paths itself (pathspecs): git quotes a non-ASCII file name in its listing,
+      # so a regex on the listing would miss src/café.rs. git diff --quiet exits 0 for no change
+      # and 1 for a change; any other status fails the step. --no-renames counts both sides of a
+      # rename.
       - name: Which pull request paths changed
         id: paths
         if: ${{ github.event_name == 'pull_request' }}
         run: |
           set -euo pipefail
-          git diff --name-only --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/changed.txt"
-          release=false
-          if grep -qxE '\.github/workflows/(release|ci)\.yml|\.github/release-families\.yml|\.release-please-manifest\.json|Cargo\.toml|Cargo\.lock' "$RUNNER_TEMP/changed.txt"; then release=true; fi
-          semver=false
-          if grep -qE '^src/|^Cargo\.toml$|^Cargo\.lock$|^build\.rs$' "$RUNNER_TEMP/changed.txt"; then semver=true; fi
+          changed() {
+            local status=0
+            git diff --quiet --no-renames HEAD^1 HEAD -- "$@" || status=$?
+            case "$status" in
+              0) echo false ;;
+              1) echo true ;;
+              *) echo "::error::git diff failed with status $status" >&2; return "$status" ;;
+            esac
+          }
+          release=$(changed .github/workflows/release.yml .github/workflows/ci.yml .github/release-families.yml .release-please-manifest.json Cargo.toml Cargo.lock)
+          semver=$(changed src Cargo.toml Cargo.lock build.rs)
           echo "release=$release" >> "$GITHUB_OUTPUT"
           echo "semver=$semver" >> "$GITHUB_OUTPUT"
 

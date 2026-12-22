@@ -22,7 +22,7 @@ MODE="${CONFORMU_MODE:?set CONFORMU_MODE to all, queue or affected}"
 # about 1 to 1.5.
 # Telescope is split into six parallel legs, each on its own harness. Every leg reads the
 # properties, because ConformU takes the Can* values the method tests need from that phase. The
-# rates, motion and slew legs run the checks of the old telescope-core leg between them:
+# rates, motion, pulse-guide and slew legs run the checks of the old telescope-core leg between them:
 #   telescope-rates-ra   the RightAscensionRate offset writes (16 steps of 8 s, about 2 minutes)
 #   telescope-rates-dec  the DeclinationRate offset writes (the same)
 #                        ConformU tests both axes in one run and cannot select one, so each leg
@@ -122,7 +122,7 @@ add_entry() {
   fi
 }
 
-# A telescope change runs the rates, motion and slew legs. The pier leg waits 7 minutes for the
+# A telescope change runs the rates, motion, pulse-guide and slew legs. The pier leg waits 7 minutes for the
 # meridian, so it runs in `all` mode only.
 add_entry "telescope" "telescope/0" "telescope-rates" "telescope-rates-dec" "dec"
 add_entry "telescope" "telescope/0" "telescope-rates" "telescope-rates-ra" "ra"

@@ -32,7 +32,7 @@ jobs:
   # skip with it, and no merge waits on it.
   plan:
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.state == 'open' }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/plan.yml@c0ab315ba374e21946ec9eeff203a073beb53b7f # v3.2.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/plan.yml@0f5f5fbb3b1534fb94e4a5f83448cceb44d39c44 # v3.4.0
     permissions:
       contents: read
     with:
@@ -40,16 +40,17 @@ jobs:
       # and the branch pattern to tell it from any other PR.
       bot-login: ${{ vars.RELEASE_APP_BOT_LOGIN }}
       release-pr-head-ref: "release-please--*"
-      # A release PR that changes only the changelog and manifest runs lint and, here, the
-      # supply-chain audit and dependency review too. Any other release PR runs every lane.
-      release-pr-lanes: '["lint", "supply-chain"]'
+      # A release PR that changes only the changelog and manifest runs lint and, here, the test job
+      # (it holds the publisher dry run, which checks the manifest's version) and the supply-chain
+      # audit and dependency review too. Any other release PR runs every lane.
+      release-pr-lanes: '["lint", "test", "supply-chain"]'
 
   # The crate has no Cargo.lock, so the built-in Rust checks (clippy --locked) cannot run.
   # fmt and clippy stay in the static job; this job runs the repository's pre-commit hooks.
   lint:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).lint }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/lint.yml@c0ab315ba374e21946ec9eeff203a073beb53b7f # v3.2.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/lint.yml@0f5f5fbb3b1534fb94e4a5f83448cceb44d39c44 # v3.4.0
     permissions:
       contents: read
     with:
@@ -75,6 +76,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # A pull request needs the merge commit's first parent, to list the files it changes.
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
@@ -84,27 +87,46 @@ jobs:
 
       # Caches follow sjors-agentic/ci-workflows docs/caching.md: rust-cache on hosted runners.
       # Only trusted runs save.
-      - uses: sjors-agentic/ci-workflows/actions/setup-ci@c0ab315ba374e21946ec9eeff203a073beb53b7f # v3.2.0
+      - uses: sjors-agentic/ci-workflows/actions/setup-ci@0f5f5fbb3b1534fb94e4a5f83448cceb44d39c44 # v3.4.0
         with:
           install: none
           cargo-tools: cargo-nextest
 
+      # Two checks keep the old path rules of the jobs that became steps. On a pull request, the
+      # publish dry run runs only when the PR changes its release path (the six paths of the deleted
+      # publish-dry-run.yml, and this file, which now holds the steps), so a crates.io index outage
+      # cannot block an unrelated source change. The semver check runs when the PR changes src/**,
+      # Cargo.toml, Cargo.lock or build.rs (the old lane's paths). Other events run the semver check
+      # every time, as the plan forced the old lane there. --no-renames lists both sides of a rename.
+      - name: Which pull request paths changed
+        id: paths
+        if: ${{ github.event_name == 'pull_request' }}
+        run: |
+          set -euo pipefail
+          git diff --name-only --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/changed.txt"
+          release=false
+          if grep -qxE '\.github/workflows/(release|ci)\.yml|\.github/release-families\.yml|\.release-please-manifest\.json|Cargo\.toml|Cargo\.lock' "$RUNNER_TEMP/changed.txt"; then release=true; fi
+          semver=false
+          if grep -qE '^src/|^Cargo\.toml$|^Cargo\.lock$|^build\.rs$' "$RUNNER_TEMP/changed.txt"; then semver=true; fi
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+          echo "semver=$semver" >> "$GITHUB_OUTPUT"
+
       # The publish dry run rehearses .github/workflows/release.yml on a pull request. It runs
-      # first, before any step writes into the work tree (cargo publish refuses a dirty one).
-      # It publishes nothing and holds no id-token. On a release PR the version is new, so cargo
-      # packages and verifies the crate. On another PR crates.io already has the version, so the
-      # plan skips it with a notice and the guard, channel and plan steps still run. The job stays
-      # on ubuntu-latest: publish-crates refuses any other runner.
+      # before any step writes into the work tree (cargo publish refuses a dirty one). It publishes
+      # nothing and holds no id-token. On a release PR the version is new, so cargo packages and
+      # verifies the crate. On another PR crates.io already has the version, so the plan skips it
+      # with a notice and the guard, channel and plan steps still run. The job stays on
+      # ubuntu-latest: publish-crates refuses any other runner.
       - name: The tag a release of this version gets
         id: tag
-        if: ${{ github.event_name == 'pull_request' }}
+        if: ${{ github.event_name == 'pull_request' && steps.paths.outputs.release == 'true' }}
         run: |
           set -euo pipefail
           version=$(jq -er '."."' .release-please-manifest.json)
           echo "tag=v${version}" >> "$GITHUB_OUTPUT"
       - name: Publish dry run (release.yml)
-        if: ${{ github.event_name == 'pull_request' }}
-        uses: sjors-agentic/ci-workflows/actions/publish-crates@c0ab315ba374e21946ec9eeff203a073beb53b7f # v3.2.0
+        if: ${{ github.event_name == 'pull_request' && steps.paths.outputs.release == 'true' }}
+        uses: sjors-agentic/ci-workflows/actions/publish-crates@0f5f5fbb3b1534fb94e4a5f83448cceb44d39c44 # v3.4.0
         with:
           tag: ${{ steps.tag.outputs.tag }}
           environment: release
@@ -167,9 +189,10 @@ jobs:
         if: ${{ github.event_name != 'pull_request' }}
         run: cargo publish --dry-run
 
-      # A pull request checks the public API against the last release. The queue and main do not.
+      # The public API against the last release. A pull request runs it when the paths above match;
+      # the queue, a push and a dispatch always run it.
       - name: Semver check
-        if: ${{ github.event_name == 'pull_request' }}
+        if: ${{ github.event_name != 'pull_request' || steps.paths.outputs.semver == 'true' }}
         uses: obi1kenobi/cargo-semver-checks-action@ca1782ea2c032f531b2c3fc696c447fa4962536d # v2
 
       # The vendored OpenAPI specs.
@@ -203,14 +226,14 @@ jobs:
   supply-chain:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['supply-chain'] }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/supply-chain.yml@c0ab315ba374e21946ec9eeff203a073beb53b7f # v3.2.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/supply-chain.yml@0f5f5fbb3b1534fb94e4a5f83448cceb44d39c44 # v3.4.0
     permissions:
       contents: read
 
   security:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).security }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/security.yml@c0ab315ba374e21946ec9eeff203a073beb53b7f # v3.2.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/security.yml@0f5f5fbb3b1534fb94e4a5f83448cceb44d39c44 # v3.4.0
     permissions:
       contents: read
       actions: read
@@ -218,14 +241,14 @@ jobs:
   secrets-scan:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['secrets-scan'] }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/secrets-scan.yml@c0ab315ba374e21946ec9eeff203a073beb53b7f # v3.2.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/secrets-scan.yml@0f5f5fbb3b1534fb94e4a5f83448cceb44d39c44 # v3.4.0
     permissions:
       contents: read
 
   pr-title:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['pr-title'] }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/pr-title.yml@c0ab315ba374e21946ec9eeff203a073beb53b7f # v3.2.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/pr-title.yml@0f5f5fbb3b1534fb94e4a5f83448cceb44d39c44 # v3.4.0
     permissions: {}
 
   # The heavy tier (docs/test-tiers.md). It runs on dispatch, the ci:heavy label and a release
@@ -265,7 +288,7 @@ jobs:
   ci-gate:
     if: ${{ always() && (github.event_name != 'pull_request' || github.event.pull_request.state == 'open') }}
     needs: [plan, release-guard, lint, test, conformu, supply-chain, security, secrets-scan, pr-title, heavy]
-    uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@c0ab315ba374e21946ec9eeff203a073beb53b7f # v3.2.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@0f5f5fbb3b1534fb94e4a5f83448cceb44d39c44 # v3.4.0
     permissions: {}
     with:
       needs: ${{ toJSON(needs) }}

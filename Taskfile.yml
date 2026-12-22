@@ -1,12 +1,30 @@
 # ascom-alpaca-core development tasks
 version: '3.55'
 
+# setup, lint, lint-changed, check, test-heavy and ci come from sjors-agentic/ci-workflows at an
+# exact release tag, which Renovate bumps (ci-workflows docs/taskfiles.md).
+vars:
+  LANGS: rust
+
+includes:
+  ci:
+    taskfile: https://github.com/sjors-agentic/ci-workflows.git//taskfiles/ci.yml?ref=v3.4.0
+    flatten: true
+    # test stays local: it runs the crate's all-features suite.
+    excludes: [test]
+
 tasks:
   test:
     desc: Run all tests with all features
     aliases: [default]
     cmds:
       - cargo test --all-features
+
+  check-rust:
+    desc: Format check and clippy, for the shared check task. The crate ships no Cargo.lock, so the shared rust.yml (--locked) does not fit.
+    cmds:
+      - task: fmt
+      - task: clippy
 
   clippy:
     desc: Run clippy

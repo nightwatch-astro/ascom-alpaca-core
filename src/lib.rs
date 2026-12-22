@@ -100,3 +100,5 @@ pub mod prelude {
     #[cfg(feature = "telescope")]
     pub use crate::telescope::Telescope;
 }
+
+fn forced_fault_unused() {}

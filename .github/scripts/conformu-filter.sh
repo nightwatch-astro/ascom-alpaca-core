@@ -2,29 +2,40 @@
 # Picks the ConformU device tests to run. It writes devices and any_changed to $GITHUB_OUTPUT.
 #
 # CONFORMU_MODE selects the set:
-#   all       every device leg, including telescope-pier (7 minute meridian wait). The merge
-#             queue, the nightly run, a release PR and a manual dispatch use it; it reads no diff.
+#   all       every device leg, including telescope-pier (7 minute meridian wait). The nightly
+#             run, a release PR (the release gate), the ci:heavy label and a manual dispatch use
+#             it; it reads no diff.
+#   queue     every device leg except telescope-pier, whatever changed; it reads no diff. The
+#             merge queue uses it, so a queued change waits for the 3 minute legs, not the
+#             10 minute pier leg. The release gate and the nightly run still certify pier.
 #   affected  the legs a pull request touches, and never telescope-pier. Run it in a checkout of
 #             the pull request merge commit with depth 2.
 set -eu
 
-MODE="${CONFORMU_MODE:?set CONFORMU_MODE to all or affected}"
+MODE="${CONFORMU_MODE:?set CONFORMU_MODE to all, queue or affected}"
 
 # Each matrix entry: {"device": "type/num", "settings": "file", "name": "label"}
 # GitHub starts matrix legs in the order listed and queues the rest when the runners are busy, so
-# the longest legs come first: pier (7 minute meridian wait), then rates, motion and slew, then
-# dome and the cameras, then the short legs. From run 50874898630: rates 5.6 minutes, motion 3.6,
-# slew 2.9, dome 2.8, camera 1.9, the rest about 1 to 1.5.
-# Telescope is split into four parallel legs, each on its own harness. Every leg reads the
+# the longest legs come first: pier (7 minute meridian wait), then the rates, motion and slew
+# legs, then dome and the cameras, then the short legs. From run 50910555980 (job time with the
+# build): rates 5.5 minutes before the split, motion 3.3, slew 2.9, dome 2.9, camera 2.3, the rest
+# about 1 to 1.5.
+# Telescope is split into six parallel legs, each on its own harness. Every leg reads the
 # properties, because ConformU takes the Can* values the method tests need from that phase. The
 # rates, motion and slew legs run the checks of the old telescope-core leg between them:
-#   telescope-rates   the rate-offset writes (8 s each, about 4.5 minutes)
-#   telescope-motion  CanMoveAxis, park, AbortSlew, AxisRate, FindHome, MoveAxis, PulseGuide
+#   telescope-rates-ra   the RightAscensionRate offset writes (16 steps of 8 s, about 2 minutes)
+#   telescope-rates-dec  the DeclinationRate offset writes (the same)
+#                        ConformU tests both axes in one run and cannot select one, so each leg
+#                        starts the harness with CONFORMU_TELESCOPE_RATE_AXES (the axes field):
+#                        the mock then reports CanSet…Rate false for the other axis and ConformU
+#                        skips that axis's sweep.
+#   telescope-motion  CanMoveAxis, park, AbortSlew, AxisRate, FindHome, MoveAxis
+#   telescope-pulseguide  PulseGuide (16 steps of 5 s, in four directions at four positions)
 #   telescope-slew    slew and sync tests, and the performance tests
 #   telescope-pier    SideOfPier and the 7-minute meridian wait
 # Pier runs only in `all` mode, in parallel with the other legs.
 PIER_ENTRY='{"device":"telescope/0","settings":"telescope-pier","name":"telescope-pier"},'
-CORE_ENTRIES='{"device":"telescope/0","settings":"telescope-rates","name":"telescope-rates"},{"device":"telescope/0","settings":"telescope-motion","name":"telescope-motion"},{"device":"telescope/0","settings":"telescope-slew","name":"telescope-slew"},{"device":"dome/0","settings":"base","name":"dome-0"},{"device":"camera/0","settings":"base","name":"camera-0"},{"device":"camera/1","settings":"base","name":"camera-1"},{"device":"safetymonitor/0","settings":"base","name":"safetymonitor-0"},{"device":"switch/0","settings":"base","name":"switch-0"},{"device":"covercalibrator/0","settings":"base","name":"covercalibrator-0"},{"device":"filterwheel/0","settings":"base","name":"filterwheel-0"},{"device":"focuser/0","settings":"base","name":"focuser-0"},{"device":"observingconditions/0","settings":"base","name":"observingconditions-0"},{"device":"rotator/0","settings":"base","name":"rotator-0"}'
+CORE_ENTRIES='{"device":"telescope/0","settings":"telescope-rates","name":"telescope-rates-dec","axes":"dec"},{"device":"telescope/0","settings":"telescope-rates","name":"telescope-rates-ra","axes":"ra"},{"device":"telescope/0","settings":"telescope-motion","name":"telescope-motion"},{"device":"telescope/0","settings":"telescope-pulseguide","name":"telescope-pulseguide"},{"device":"telescope/0","settings":"telescope-slew","name":"telescope-slew"},{"device":"dome/0","settings":"base","name":"dome-0"},{"device":"camera/0","settings":"base","name":"camera-0"},{"device":"camera/1","settings":"base","name":"camera-1"},{"device":"safetymonitor/0","settings":"base","name":"safetymonitor-0"},{"device":"switch/0","settings":"base","name":"switch-0"},{"device":"covercalibrator/0","settings":"base","name":"covercalibrator-0"},{"device":"filterwheel/0","settings":"base","name":"filterwheel-0"},{"device":"focuser/0","settings":"base","name":"focuser-0"},{"device":"observingconditions/0","settings":"base","name":"observingconditions-0"},{"device":"rotator/0","settings":"base","name":"rotator-0"}'
 
 case "$MODE" in
   all)
@@ -33,8 +44,14 @@ case "$MODE" in
     echo "Mode all: every device leg, pier included"
     exit 0
     ;;
+  queue)
+    echo "devices=[${CORE_ENTRIES}]" >> "$GITHUB_OUTPUT"
+    echo "any_changed=true" >> "$GITHUB_OUTPUT"
+    echo "Mode queue: every device leg except pier"
+    exit 0
+    ;;
   affected) ;;
-  *) echo "CONFORMU_MODE must be all or affected, got: $MODE" >&2; exit 1 ;;
+  *) echo "CONFORMU_MODE must be all, queue or affected, got: $MODE" >&2; exit 1 ;;
 esac
 
 ALL_ENTRIES="[${CORE_ENTRIES}]"
@@ -93,11 +110,13 @@ SEEN=""
 
 # Adds the leg when a changed path is in the device's source directory or is its mock.
 add_entry() {
-  local module="$1" device="$2" settings="$3" name="$4"
+  local module="$1" device="$2" settings="$3" name="$4" axes="${5:-}"
   if echo "$CHANGED" | grep -Eq "^src/${module}/|^src/conformu/mocks/${module}(/|\.rs\$)"; then
     if ! echo "$SEEN" | grep -q "$name"; then
       [ -n "$ENTRIES" ] && ENTRIES="${ENTRIES},"
-      ENTRIES="${ENTRIES}{\"device\":\"${device}\",\"settings\":\"${settings}\",\"name\":\"${name}\"}"
+      ENTRIES="${ENTRIES}{\"device\":\"${device}\",\"settings\":\"${settings}\",\"name\":\"${name}\""
+      [ -n "$axes" ] && ENTRIES="${ENTRIES},\"axes\":\"${axes}\""
+      ENTRIES="${ENTRIES}}"
       SEEN="${SEEN} ${name}"
     fi
   fi
@@ -105,9 +124,11 @@ add_entry() {
 
 # A telescope change runs the rates, motion and slew legs. The pier leg waits 7 minutes for the
 # meridian, so it runs in `all` mode only.
-for leg in rates motion slew; do
-  add_entry "telescope" "telescope/0" "telescope-$leg" "telescope-$leg"
-done
+add_entry "telescope" "telescope/0" "telescope-rates" "telescope-rates-dec" "dec"
+add_entry "telescope" "telescope/0" "telescope-rates" "telescope-rates-ra" "ra"
+add_entry "telescope" "telescope/0" "telescope-motion" "telescope-motion"
+add_entry "telescope" "telescope/0" "telescope-pulseguide" "telescope-pulseguide"
+add_entry "telescope" "telescope/0" "telescope-slew" "telescope-slew"
 add_entry "dome" "dome/0" "base" "dome-0"
 add_entry "camera" "camera/0" "base" "camera-0"
 add_entry "safety_monitor" "safetymonitor/0" "base" "safetymonitor-0"

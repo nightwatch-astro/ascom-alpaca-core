@@ -49,7 +49,15 @@ fn main() {
     let oc: Box<dyn ObservingConditions> =
         Box::new(mocks::observing_conditions::MockObservingConditions::new());
     let rot: Box<dyn Rotator> = Box::new(mocks::rotator::MockRotator::new());
-    let tel: Box<dyn Telescope> = Box::new(mocks::telescope::MockTelescope::new());
+    // CONFORMU_TELESCOPE_RATE_AXES=ra|dec makes only that rate-offset property writable, so a CI
+    // leg tests one axis. Unset or any other value leaves both writable.
+    let (rate_ra, rate_dec) = match std::env::var("CONFORMU_TELESCOPE_RATE_AXES").as_deref() {
+        Ok("ra") => (true, false),
+        Ok("dec") => (false, true),
+        _ => (true, true),
+    };
+    let tel: Box<dyn Telescope> =
+        Box::new(mocks::telescope::MockTelescope::new().with_settable_rates(rate_ra, rate_dec));
 
     registry.register(sm);
     registry.register(cam);

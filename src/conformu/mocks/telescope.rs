@@ -35,6 +35,8 @@ pub struct MockTelescope {
     move_axis_active: Mutex<bool>,
     pulse_guide_start: Mutex<Option<Instant>>,
     pulse_guide_duration_ms: Mutex<i32>,
+    can_set_ra_rate: bool,
+    can_set_dec_rate: bool,
 }
 
 impl Default for MockTelescope {
@@ -74,6 +76,32 @@ impl MockTelescope {
             move_axis_active: Mutex::new(false),
             pulse_guide_start: Mutex::new(None),
             pulse_guide_duration_ms: Mutex::new(0),
+            can_set_ra_rate: true,
+            can_set_dec_rate: true,
+        }
+    }
+
+    /// Choose which rate-offset properties the mock lets a client write. A property that is
+    /// not settable reports `CanSet…Rate` false and rejects a write with `NotImplemented`, so
+    /// `ConformU` skips its rate-offset sweep for that axis. CI runs one leg per axis, so the
+    /// two sweeps (about 2 minutes each) run in parallel instead of one after the other.
+    #[must_use]
+    pub const fn with_settable_rates(mut self, right_ascension: bool, declination: bool) -> Self {
+        self.can_set_ra_rate = right_ascension;
+        self.can_set_dec_rate = declination;
+        self
+    }
+
+    /// A write to a rate that `with_settable_rates` disabled. `ConformU`'s rate-offset sweep of
+    /// the other axis resets this one to zero between steps, so a zero write passes and changes
+    /// nothing; any other value is `NotImplemented`.
+    fn reject_rate(property: &str, rate: f64) -> AlpacaResult<()> {
+        if rate == 0.0 {
+            Ok(())
+        } else {
+            Err(AlpacaError::NotImplemented(format!(
+                "{property} is not settable"
+            )))
         }
     }
 
@@ -460,6 +488,9 @@ impl Telescope for MockTelescope {
     }
 
     fn set_right_ascension_rate(&self, rate: f64) -> AlpacaResult<()> {
+        if !self.can_set_ra_rate {
+            return Self::reject_rate("RightAscensionRate", rate);
+        }
         // RA/Dec rate offsets only valid when tracking at sidereal rate
         let current_rate = *self.tracking_rate.lock().unwrap();
         if current_rate != DriveRate::Sidereal {
@@ -500,6 +531,9 @@ impl Telescope for MockTelescope {
     }
 
     fn set_declination_rate(&self, rate: f64) -> AlpacaResult<()> {
+        if !self.can_set_dec_rate {
+            return Self::reject_rate("DeclinationRate", rate);
+        }
         let current_rate = *self.tracking_rate.lock().unwrap();
         if current_rate != DriveRate::Sidereal {
             return Err(AlpacaError::InvalidOperationException(format!(
@@ -862,7 +896,7 @@ impl Telescope for MockTelescope {
         Ok(true)
     }
     fn can_set_declination_rate(&self) -> AlpacaResult<bool> {
-        Ok(true)
+        Ok(self.can_set_dec_rate)
     }
     fn can_set_guide_rates(&self) -> AlpacaResult<bool> {
         Ok(true)
@@ -874,7 +908,7 @@ impl Telescope for MockTelescope {
         Ok(true)
     }
     fn can_set_right_ascension_rate(&self) -> AlpacaResult<bool> {
-        Ok(true)
+        Ok(self.can_set_ra_rate)
     }
     fn can_set_tracking(&self) -> AlpacaResult<bool> {
         Ok(true)
@@ -899,5 +933,46 @@ impl Telescope for MockTelescope {
     }
     fn can_unpark(&self) -> AlpacaResult<bool> {
         Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn both_rates_are_settable_by_default() {
+        let tel = MockTelescope::new();
+        assert!(tel.can_set_right_ascension_rate().unwrap());
+        assert!(tel.can_set_declination_rate().unwrap());
+        tel.set_right_ascension_rate(0.5).unwrap();
+        tel.set_declination_rate(-0.5).unwrap();
+        assert!((tel.right_ascension_rate().unwrap() - 0.5).abs() < f64::EPSILON);
+        assert!((tel.declination_rate().unwrap() + 0.5).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn a_disabled_rate_rejects_a_nonzero_write_and_accepts_zero() {
+        let tel = MockTelescope::new().with_settable_rates(true, false);
+        assert!(tel.can_set_right_ascension_rate().unwrap());
+        assert!(!tel.can_set_declination_rate().unwrap());
+        assert!(matches!(
+            tel.set_declination_rate(1.0),
+            Err(AlpacaError::NotImplemented(_))
+        ));
+        tel.set_declination_rate(0.0).unwrap();
+        assert!(tel.declination_rate().unwrap().abs() < f64::EPSILON);
+        tel.set_right_ascension_rate(1.0).unwrap();
+    }
+
+    #[test]
+    fn the_right_ascension_rate_can_be_disabled_too() {
+        let tel = MockTelescope::new().with_settable_rates(false, true);
+        assert!(!tel.can_set_right_ascension_rate().unwrap());
+        assert!(matches!(
+            tel.set_right_ascension_rate(1.0),
+            Err(AlpacaError::NotImplemented(_))
+        ));
+        tel.set_declination_rate(1.0).unwrap();
     }
 }

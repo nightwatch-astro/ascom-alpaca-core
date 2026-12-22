@@ -199,8 +199,9 @@ jobs:
       - run: npx @scalar/cli document validate tests/fixtures/AlpacaManagementAPI_v1.yaml
 
   # ConformU device conformance (.github/workflows/conformu.yml). A pull request runs the legs
-  # it touches and never telescope-pier (7 minute meridian wait). The merge queue and a dispatch
-  # run every leg in parallel, pier included. The heavy tier runs every leg too.
+  # it touches and never telescope-pier (7 minute meridian wait). The merge queue runs every leg
+  # in parallel except pier, so it finishes with the 3 minute legs. A dispatch and the heavy tier
+  # (nightly, release PR, ci:heavy) run every leg, pier included, so a release certifies it.
   conformu:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).conformu }}
@@ -208,7 +209,7 @@ jobs:
     permissions:
       contents: read
     with:
-      mode: ${{ github.event_name == 'pull_request' && 'affected' || 'all' }}
+      mode: ${{ (github.event_name == 'pull_request' && 'affected') || (github.event_name == 'merge_group' && 'queue') || 'all' }}
       # heavy.yml calls the same workflow in the same run on a dispatch or a ci:heavy pull request.
       artifact-prefix: conformu
 

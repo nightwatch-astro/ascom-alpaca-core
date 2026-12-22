@@ -121,4 +121,7 @@ pub enum RegistryError {
     /// No devices of the requested type are registered.
     #[error("No devices registered for type: {0}")]
     DeviceTypeNotRegistered(crate::types::DeviceType),
+    /// Scratch variant that proves the semver check fails the test job.
+    #[error("scratch")]
+    ScratchSemverFault,
 }

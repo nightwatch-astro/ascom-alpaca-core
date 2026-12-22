@@ -1,55 +1,8 @@
-// Renovate config. Patch, minor, digest and pin updates (not 0.x) automerge only after the
-// pull_request CI check passes (workflow "CI", check "ci-gate / verdict"). Majors and 0.x versions never automerge.
+// Renovate config. Schedule, labels, automerge and grouping come from the shared preset
+// sjors-agentic/ci-workflows//renovate/default. Only repo-specific settings live here.
 {
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
-  extends: ["config:recommended", "helpers:pinGitHubActionDigests"],
-  timezone: "Asia/Dubai",
-  schedule: ["before 6am on Monday"],
-  dependencyDashboard: { enabled: true }, // the "Dependency Dashboard" issue
-  prConcurrentLimit: 5,
-  prHourlyLimit: 2,
-  // Off by default; the packageRules below opt in.
-  automerge: false,
-  // Renovate merges the PR itself, only after it sees passing checks. GitHub native
-  // auto-merge would merge at once when the branch has no required status checks.
-  platformAutomerge: false,
-  automergeType: "pr",
-  // Default, kept explicit: with no status checks at all Renovate does not automerge.
-  ignoreTests: false,
-  // Skip versions younger than minimumReleaseAge instead of opening a PR with them.
-  internalChecksFilter: "strict",
-  // Wait for a release to age, so a freshly published malicious version is not proposed.
-  minimumReleaseAge: "3 days",
-  labels: ["dependencies"],
-  // Renovate opens PRs for Dependabot security alerts (alerts on; Dependabot version updates off).
-  // A security fix must not wait for the release age.
-  vulnerabilityAlerts: { labels: ["security"], minimumReleaseAge: null },
+  extends: ["github>sjors-agentic/ci-workflows//renovate/default"],
   // The pre-commit manager is off by default.
   "pre-commit": { enabled: true },
-  packageRules: [
-    {
-      description: "Automerge minor and patch updates (not 0.x) once CI passes",
-      matchUpdateTypes: ["minor", "patch"],
-      matchCurrentVersion: "!/^v?0/",
-      automerge: true,
-    },
-    {
-      description: "Automerge digest and pin updates (actions, container images) once CI passes",
-      matchUpdateTypes: ["digest", "pin", "pinDigest"],
-      automerge: true,
-    },
-    {
-      description: "GitHub Actions minor, patch, digest and pin updates in one PR",
-      groupName: "github actions",
-      matchManagers: ["github-actions"],
-      matchUpdateTypes: ["minor", "patch", "digest", "pin", "pinDigest"],
-    },
-    {
-      description: "Major updates wait for approval on the Dependency Dashboard, then open their own PR (separateMajorMinor) and carry a label",
-      matchUpdateTypes: ["major"],
-      dependencyDashboardApproval: true,
-      labels: ["dependencies", "major"],
-      automerge: false,
-    },
-  ],
 }

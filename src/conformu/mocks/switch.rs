@@ -99,7 +99,7 @@ impl_mock_device!(MockSwitch,
         let mut b = DeviceStateBuilder::new();
         for (i, ch) in CHANNELS.iter().enumerate() {
             let val = values[i];
-            let bool_val = val >= (ch.min + ch.max) / 2.0;
+            let bool_val = val >= f64::midpoint(ch.min, ch.max);
             b = b
                 .add(&format!("GetSwitch{i}"), bool_val)
                 .add(&format!("GetSwitchValue{i}"), val)
@@ -125,7 +125,7 @@ impl Switch for MockSwitch {
         let val = values[id as usize];
         // Boolean interpretation: value >= midpoint of range
         let ch = &CHANNELS[id as usize];
-        Ok(val >= (ch.min + ch.max) / 2.0)
+        Ok(val >= f64::midpoint(ch.min, ch.max))
     }
 
     fn set_switch(&self, id: u32, state: bool) -> AlpacaResult<()> {

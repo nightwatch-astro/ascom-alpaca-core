@@ -70,8 +70,9 @@ lanes:
   # ci-lanes.yml selects it (ci.yml sets the mode), and so does a path nobody has seen.
   # conformu-filter.sh excludes the same paths and maps the rest to devices; a path it cannot map
   # runs every leg except pier. Keep the two exclusion lists equal, or a selected lane can end with
-  # no leg. A pull request runs the affected legs without pier; the queue and a dispatch run every
-  # leg (force below). Not on push to main: the queue already ran every leg on that commit.
+  # no leg. A pull request runs the affected legs without pier; the queue runs every leg except
+  # pier; a dispatch runs every leg, pier included (force below). Pier also runs in the heavy tier
+  # (nightly, release PR). Not on push to main: the queue already ran every other leg on that commit.
   conformu:
     events: [pull_request, merge_group, workflow_dispatch]
     paths:

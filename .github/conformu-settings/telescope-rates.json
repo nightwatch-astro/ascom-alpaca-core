@@ -53,7 +53,7 @@
   "TelescopeTimeForSlewingToBecomeFalse": 8,
   "TelescopeSlewTolerance": 10,
   "TelescopePulseGuideTolerance": 1,
-  "TelescopeRateOffsetTestDuration": 3,
+  "TelescopeRateOffsetTestDuration": 1,
   "TelescopeRateOffsetTestLowValue": 0.05,
   "TelescopeRateOffsetTestHighValue": 40
 }

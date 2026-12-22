@@ -2,8 +2,9 @@
 #
 # ConformU device conformance. Called by ci.yml (the conformu lane) and heavy.yml.
 #   mode affected: the legs a pull request touches, without telescope-pier.
-#   mode all: every leg in parallel, telescope-pier included (7 minute meridian wait). The merge
-#             queue, the heavy tier (nightly, release PR, ci:heavy) and a dispatch use it.
+#   mode queue: every leg in parallel except telescope-pier, whatever changed. The merge queue.
+#   mode all: every leg in parallel, telescope-pier included (7 minute meridian wait). The heavy
+#             tier (nightly, release PR, ci:heavy) and a dispatch use it, so a release certifies pier.
 # The jobs run on ubuntu-latest; routing is best-effort and this repository passes no runner input.
 name: conformu
 
@@ -11,7 +12,9 @@ on:
   workflow_call:
     inputs:
       mode:
-        description: "affected: the legs the pull request touches, never pier. all: every leg."
+        description: >-
+          affected: the legs the pull request touches, never pier. queue: every leg except pier.
+          all: every leg.
         type: string
         required: true
       artifact-prefix:
@@ -109,6 +112,9 @@ jobs:
           echo "LD_LIBRARY_PATH=$PWD/conformu-dist${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
 
       - name: Build and start test harness
+        env:
+          # ra or dec: the telescope-rates legs each test one rate-offset axis. Empty: both writable.
+          CONFORMU_TELESCOPE_RATE_AXES: ${{ matrix.axes }}
         run: |
           cargo build --example conformu_harness --features conformu --release
           cargo run --example conformu_harness --features conformu --release &
@@ -139,6 +145,7 @@ jobs:
       - name: Check results
         env:
           NAME: ${{ matrix.name }}
+          AXES: ${{ matrix.axes }}
         run: bash .github/scripts/conformu-check.sh
 
       - name: Upload results

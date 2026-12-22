@@ -82,9 +82,11 @@ impl MockTelescope {
     }
 
     /// Choose which rate-offset properties the mock lets a client write. A property that is
-    /// not settable reports `CanSet…Rate` false and rejects a write with `NotImplemented`, so
-    /// `ConformU` skips its rate-offset sweep for that axis. CI runs one leg per axis, so the
-    /// two sweeps (about 2 minutes each) run in parallel instead of one after the other.
+    /// not settable reports `CanSet…Rate` false, so `ConformU` skips its rate-offset sweep for
+    /// that axis. A nonzero write returns `NotImplemented`. A write of zero is a no-op, because
+    /// the sweep of the other axis resets this one to zero between steps. CI runs one leg per
+    /// axis, so the two sweeps (about 2 minutes each) run in parallel instead of one after the
+    /// other.
     #[must_use]
     pub const fn with_settable_rates(mut self, right_ascension: bool, declination: bool) -> Self {
         self.can_set_ra_rate = right_ascension;

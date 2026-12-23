@@ -36,24 +36,24 @@ PIER_ENTRY='{"device":"telescope/0","settings":"telescope-pier","name":"telescop
 CORE_ENTRIES='{"device":"telescope/0","settings":"telescope-rates","name":"telescope-rates-dec","axes":"dec"},{"device":"telescope/0","settings":"telescope-rates","name":"telescope-rates-ra","axes":"ra"},{"device":"telescope/0","settings":"telescope-motion","name":"telescope-motion"},{"device":"telescope/0","settings":"telescope-pulseguide","name":"telescope-pulseguide"},{"device":"telescope/0","settings":"telescope-slew","name":"telescope-slew"},{"device":"dome/0","settings":"base","name":"dome-0"},{"device":"camera/0","settings":"base","name":"camera-0"},{"device":"camera/1","settings":"base","name":"camera-1"},{"device":"safetymonitor/0","settings":"base","name":"safetymonitor-0"},{"device":"switch/0","settings":"base","name":"switch-0"},{"device":"covercalibrator/0","settings":"base","name":"covercalibrator-0"},{"device":"filterwheel/0","settings":"base","name":"filterwheel-0"},{"device":"focuser/0","settings":"base","name":"focuser-0"},{"device":"observingconditions/0","settings":"base","name":"observingconditions-0"},{"device":"rotator/0","settings":"base","name":"rotator-0"}'
 
 # Packs the legs into as few jobs as fit, balanced by duration, and writes the groups output.
-# Every job pays about 15 s of setup (checkout, toolchain, cache, ConformU), so one job runs
-# several legs in sequence. WEIGHTS are each leg's own seconds (its job time minus setup), from the
-# job times of the pull request run in the survey of 2026-12-23. A group stays at or under CAP
-# seconds of legs, about 4 minutes with its setup, and holds at most MAX_LEGS legs, the number of
-# leg steps in conformu.yml. A leg heavier than CAP (pier) gets a job of its own. The packing is
-# best-fit decreasing, so it is deterministic. A leg missing from WEIGHTS counts DEFAULT seconds.
+# Every job pays about 35 s of setup (checkout, toolchain, cache, ConformU, harness build), so one
+# job runs several legs in sequence. WEIGHTS are each leg's own seconds, the step times of
+# run 51360389811 (attempt 2) on ubuntu-latest. A group stays at or under CAP seconds of legs,
+# about 3.5 minutes with its setup, and holds at most MAX_LEGS legs, the number of leg steps in
+# conformu.yml. A leg heavier than CAP (pier) gets a job of its own. The packing is best-fit
+# decreasing, so it is deterministic. A leg missing from WEIGHTS counts DEFAULT seconds.
 pack_groups() {
   python3 -c '
 import json, sys
 WEIGHTS = {
     "telescope-pier": 600,
-    "telescope-rates-dec": 138, "telescope-rates-ra": 126, "telescope-motion": 67,
-    "telescope-pulseguide": 137, "telescope-slew": 136,
-    "dome-0": 138, "camera-0": 84, "camera-1": 89, "safetymonitor-0": 17, "switch-0": 46,
-    "covercalibrator-0": 29, "filterwheel-0": 32, "focuser-0": 44,
-    "observingconditions-0": 20, "rotator-0": 56,
+    "telescope-rates-dec": 107, "telescope-rates-ra": 107, "telescope-motion": 49,
+    "telescope-pulseguide": 125, "telescope-slew": 119,
+    "dome-0": 122, "camera-0": 74, "camera-1": 74, "safetymonitor-0": 7, "switch-0": 33,
+    "covercalibrator-0": 12, "filterwheel-0": 20, "focuser-0": 22,
+    "observingconditions-0": 2, "rotator-0": 34,
 }
-DEFAULT, CAP, MAX_LEGS = 120, 210, 4
+DEFAULT, CAP, MAX_LEGS = 120, 190, 4
 legs = sorted(json.loads(sys.argv[1]), key=lambda l: (-WEIGHTS.get(l["name"], DEFAULT), l["name"]))
 bins = []
 for leg in legs:

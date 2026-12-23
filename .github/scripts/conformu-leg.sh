@@ -35,7 +35,7 @@ bash .github/scripts/conformu-prepare.sh
 
 # ConformU exits nonzero on findings; the check below reads the results file and decides.
 conformu conformance-settings \
-  --settingsfile conformu-active-settings.json \
+  --settingsfile "conformu-${NAME}-settings.json" \
   --resultsfile "conformu-${NAME}.json" \
   --logfilename "conformu-${NAME}.log" \
   || true

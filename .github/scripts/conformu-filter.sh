@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Picks the ConformU device tests to run. It writes devices and any_changed to $GITHUB_OUTPUT.
+# Picks the ConformU device tests to run and packs them into jobs. It writes groups and any_changed
+# to $GITHUB_OUTPUT. groups is a JSON array of {"name": "group-N", "legs": [leg, ...]}: the matrix
+# of the conformu job, which runs each group's legs as separate steps. Packing is in pack_groups.
 #
 # CONFORMU_MODE selects the set:
 #   all       every device leg, including telescope-pier (7 minute meridian wait). The nightly
@@ -14,12 +16,8 @@ set -eu
 
 MODE="${CONFORMU_MODE:?set CONFORMU_MODE to all, queue or affected}"
 
-# Each matrix entry: {"device": "type/num", "settings": "file", "name": "label"}
-# GitHub starts matrix legs in the order listed and queues the rest when the runners are busy, so
-# the longest legs come first: pier (7 minute meridian wait), then the rates, motion and slew
-# legs, then dome and the cameras, then the short legs. From run 50910555980 (job time with the
-# build): rates 5.5 minutes before the split, motion 3.3, slew 2.9, dome 2.9, camera 2.3, the rest
-# about 1 to 1.5.
+# Each leg: {"device": "type/num", "settings": "file", "name": "label"}. The groups come out
+# heaviest first, and GitHub starts matrix jobs in the order listed, so the longest start first.
 # Telescope is split into six parallel legs, each on its own harness. Every leg reads the
 # properties, because ConformU takes the Can* values the method tests need from that phase. The
 # rates, motion, pulse-guide and slew legs run the checks of the old telescope-core leg between them:
@@ -33,19 +31,62 @@ MODE="${CONFORMU_MODE:?set CONFORMU_MODE to all, queue or affected}"
 #   telescope-pulseguide  PulseGuide (16 steps of 5 s, in four directions at four positions)
 #   telescope-slew    slew and sync tests, and the performance tests
 #   telescope-pier    SideOfPier and the 7-minute meridian wait
-# Pier runs only in `all` mode, in parallel with the other legs.
+# Pier runs only in `all` mode, in a job of its own.
 PIER_ENTRY='{"device":"telescope/0","settings":"telescope-pier","name":"telescope-pier"},'
 CORE_ENTRIES='{"device":"telescope/0","settings":"telescope-rates","name":"telescope-rates-dec","axes":"dec"},{"device":"telescope/0","settings":"telescope-rates","name":"telescope-rates-ra","axes":"ra"},{"device":"telescope/0","settings":"telescope-motion","name":"telescope-motion"},{"device":"telescope/0","settings":"telescope-pulseguide","name":"telescope-pulseguide"},{"device":"telescope/0","settings":"telescope-slew","name":"telescope-slew"},{"device":"dome/0","settings":"base","name":"dome-0"},{"device":"camera/0","settings":"base","name":"camera-0"},{"device":"camera/1","settings":"base","name":"camera-1"},{"device":"safetymonitor/0","settings":"base","name":"safetymonitor-0"},{"device":"switch/0","settings":"base","name":"switch-0"},{"device":"covercalibrator/0","settings":"base","name":"covercalibrator-0"},{"device":"filterwheel/0","settings":"base","name":"filterwheel-0"},{"device":"focuser/0","settings":"base","name":"focuser-0"},{"device":"observingconditions/0","settings":"base","name":"observingconditions-0"},{"device":"rotator/0","settings":"base","name":"rotator-0"}'
 
+# Packs the legs into as few jobs as fit, balanced by duration, and writes the groups output.
+# Every job pays about 15 s of setup (checkout, toolchain, cache, ConformU), so one job runs
+# several legs in sequence. WEIGHTS are each leg's own seconds (its job time minus setup), from the
+# job times of the pull request run in the survey of 2026-12-23. A group stays at or under CAP
+# seconds of legs, about 4 minutes with its setup, and holds at most MAX_LEGS legs, the number of
+# leg steps in conformu.yml. A leg heavier than CAP (pier) gets a job of its own. The packing is
+# best-fit decreasing, so it is deterministic. A leg missing from WEIGHTS counts DEFAULT seconds.
+pack_groups() {
+  python3 -c '
+import json, sys
+WEIGHTS = {
+    "telescope-pier": 600,
+    "telescope-rates-dec": 138, "telescope-rates-ra": 126, "telescope-motion": 67,
+    "telescope-pulseguide": 137, "telescope-slew": 136,
+    "dome-0": 138, "camera-0": 84, "camera-1": 89, "safetymonitor-0": 17, "switch-0": 46,
+    "covercalibrator-0": 29, "filterwheel-0": 32, "focuser-0": 44,
+    "observingconditions-0": 20, "rotator-0": 56,
+}
+DEFAULT, CAP, MAX_LEGS = 120, 210, 4
+legs = sorted(json.loads(sys.argv[1]), key=lambda l: (-WEIGHTS.get(l["name"], DEFAULT), l["name"]))
+bins = []
+for leg in legs:
+    w = WEIGHTS.get(leg["name"], DEFAULT)
+    fits = [b for b in bins if len(b["legs"]) < MAX_LEGS and b["load"] + w <= CAP]
+    if fits:
+        b = min(fits, key=lambda b: CAP - b["load"] - w)
+    else:
+        b = {"load": 0, "legs": []}
+        bins.append(b)
+    b["legs"].append(leg)
+    b["load"] += w
+groups = [
+    {"name": b["legs"][0]["name"] if len(b["legs"]) == 1 and b["load"] > CAP else "group-%d" % n, "legs": b["legs"]}
+    for n, b in enumerate(bins, 1)
+]
+print(json.dumps(groups, separators=(",", ":")))
+' "[$1]"
+}
+
+emit_groups() {
+  echo "groups=$(pack_groups "$1")" >> "$GITHUB_OUTPUT"
+}
+
 case "$MODE" in
   all)
-    echo "devices=[${PIER_ENTRY}${CORE_ENTRIES}]" >> "$GITHUB_OUTPUT"
+    emit_groups "${PIER_ENTRY}${CORE_ENTRIES}"
     echo "any_changed=true" >> "$GITHUB_OUTPUT"
     echo "Mode all: every device leg, pier included"
     exit 0
     ;;
   queue)
-    echo "devices=[${CORE_ENTRIES}]" >> "$GITHUB_OUTPUT"
+    emit_groups "${CORE_ENTRIES}"
     echo "any_changed=true" >> "$GITHUB_OUTPUT"
     echo "Mode queue: every device leg except pier"
     exit 0
@@ -54,7 +95,7 @@ case "$MODE" in
   *) echo "CONFORMU_MODE must be all, queue or affected, got: $MODE" >&2; exit 1 ;;
 esac
 
-ALL_ENTRIES="[${CORE_ENTRIES}]"
+ALL_ENTRIES="${CORE_ENTRIES}"
 
 # The planner compares the pull request merge commit with its first parent. Do the same.
 BASE="HEAD^1"
@@ -67,7 +108,7 @@ fi
 echo "Changed files: $CHANGED"
 
 all_but_pier() {
-  echo "devices=$ALL_ENTRIES" >> "$GITHUB_OUTPUT"
+  emit_groups "$ALL_ENTRIES"
   echo "any_changed=true" >> "$GITHUB_OUTPUT"
   echo "$1 — testing every leg except pier"
   exit 0
@@ -147,10 +188,10 @@ fi
 
 if [ -z "$ENTRIES" ]; then
   echo "any_changed=false" >> "$GITHUB_OUTPUT"
-  echo "devices=[]" >> "$GITHUB_OUTPUT"
+  echo "groups=[]" >> "$GITHUB_OUTPUT"
   echo "No device files changed — skipping ConformU"
 else
   echo "any_changed=true" >> "$GITHUB_OUTPUT"
-  echo "devices=[${ENTRIES}]" >> "$GITHUB_OUTPUT"
+  emit_groups "$ENTRIES"
   echo "Devices to test: [${ENTRIES}]"
 fi

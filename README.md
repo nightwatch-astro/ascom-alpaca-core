@@ -459,7 +459,7 @@ See [`.github/conformu-settings.json`](.github/conformu-settings.json) for the f
 
 ### CI Integration
 
-ConformU runs as a matrix job in CI — one job per device type, in parallel. The CI uses a [settings file](.github/conformu-settings.json) with:
+ConformU runs as a matrix job in CI — the device legs share a few jobs of about 4 minutes, one step per leg, and the jobs run in parallel. The CI uses a [settings file](.github/conformu-settings.json) with:
 - Strict protocol checks enabled
 - Reduced timeouts (mocks respond instantly, no need for hardware delays)
 - All optional tests enabled (SideOfPier, shutter, switch set)

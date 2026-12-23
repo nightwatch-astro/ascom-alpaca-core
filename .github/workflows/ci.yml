@@ -32,7 +32,7 @@ jobs:
   # skip with it, and no merge waits on it.
   plan:
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.state == 'open' }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/plan.yml@16834d4a6a9f9ac5842d8d380c5cdaac929750f2 # v3.6.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/plan.yml@544f376abd2b5c105f52408287f6cd5b649e809c # v3.7.0
     permissions:
       contents: read
     with:
@@ -41,20 +41,24 @@ jobs:
       bot-login: ${{ vars.RELEASE_APP_BOT_LOGIN }}
       release-pr-head-ref: "release-please--*"
       # A release PR that changes only the changelog and manifest runs lint and, here, the test job
-      # (it holds the publisher dry run, which checks the manifest's version) and the supply-chain
-      # audit and dependency review too. Any other release PR runs every lane.
-      release-pr-lanes: '["lint", "test", "supply-chain"]'
+      # (it holds the publisher dry run, which checks the manifest's version) and the static-checks
+      # (supply-chain audit, dependency review, security, secrets scan) too. Any other release PR runs every lane.
+      release-pr-lanes: '["lint", "test", "static-checks"]'
 
   # The crate has no Cargo.lock, so the built-in Rust checks (clippy --locked) cannot run.
   # fmt and clippy stay in the static job; this job runs the repository's pre-commit hooks.
   lint:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).lint }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/lint.yml@16834d4a6a9f9ac5842d8d380c5cdaac929750f2 # v3.6.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/lint.yml@544f376abd2b5c105f52408287f6cd5b649e809c # v3.7.0
     permissions:
       contents: read
     with:
       languages: '["auto", "!rust"]'
+      # Dead code, unused dependencies, duplication and complexity: warn only, nothing enforced.
+      hygiene: all
+      # Vendored ASCOM OpenAPI specs (task vendor-specs): copied upstream, never edited here.
+      hygiene-exclude-paths: tests/fixtures/**
 
   # test and conformu stay local. The crate has no Cargo.lock, so the shared test.yml
   # (nextest --locked) cannot run it, and no block covers semver checks, OpenAPI spec validation,
@@ -87,7 +91,7 @@ jobs:
 
       # Caches follow sjors-agentic/ci-workflows docs/caching.md: rust-cache on hosted runners.
       # Only trusted runs save.
-      - uses: sjors-agentic/ci-workflows/actions/setup-ci@16834d4a6a9f9ac5842d8d380c5cdaac929750f2 # v3.6.0
+      - uses: sjors-agentic/ci-workflows/actions/setup-ci@544f376abd2b5c105f52408287f6cd5b649e809c # v3.7.0
         with:
           install: none
           cargo-tools: cargo-nextest
@@ -136,7 +140,7 @@ jobs:
           echo "tag=v${version}" >> "$GITHUB_OUTPUT"
       - name: Publish dry run (release.yml)
         if: ${{ github.event_name == 'pull_request' && steps.paths.outputs.release == 'true' }}
-        uses: sjors-agentic/ci-workflows/actions/publish-crates@16834d4a6a9f9ac5842d8d380c5cdaac929750f2 # v3.6.0
+        uses: sjors-agentic/ci-workflows/actions/publish-crates@544f376abd2b5c105f52408287f6cd5b649e809c # v3.7.0
         with:
           tag: ${{ steps.tag.outputs.tag }}
           environment: release
@@ -231,35 +235,21 @@ jobs:
       # heavy.yml calls the same workflow in the same run on a dispatch or a ci:heavy pull request.
       artifact-prefix: conformu
 
-  # supply-chain.yml audits the checkout it makes of the PR merge ref and has no ref input, so it
-  # cannot scan the exact release head. The release gate (heavy-gate) therefore does not cover the
-  # dependency audit; release-pr-lanes above keeps this lane on a changelog-only release PR.
-  supply-chain:
+  # One job runs the supply-chain audit, the security checks and the secrets scan
+  # (static-checks.yml). On a release PR from this repository it checks out the exact PR head
+  # (exact-head: auto); release-pr-lanes above keeps this lane on a changelog-only release PR.
+  static-checks:
     needs: plan
-    if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['supply-chain'] }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/supply-chain.yml@16834d4a6a9f9ac5842d8d380c5cdaac929750f2 # v3.6.0
-    permissions:
-      contents: read
-
-  security:
-    needs: plan
-    if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).security }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/security.yml@16834d4a6a9f9ac5842d8d380c5cdaac929750f2 # v3.6.0
+    if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['static-checks'] }}
+    uses: sjors-agentic/ci-workflows/.github/workflows/static-checks.yml@544f376abd2b5c105f52408287f6cd5b649e809c # v3.7.0
     permissions:
       contents: read
       actions: read
 
-  secrets-scan:
-    needs: plan
-    if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['secrets-scan'] }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/secrets-scan.yml@16834d4a6a9f9ac5842d8d380c5cdaac929750f2 # v3.6.0
-    permissions:
-      contents: read
-
   pr-title:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['pr-title'] }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/pr-title.yml@16834d4a6a9f9ac5842d8d380c5cdaac929750f2 # v3.6.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/pr-title.yml@544f376abd2b5c105f52408287f6cd5b649e809c # v3.7.0
     permissions: {}
 
   # The heavy tier (docs/test-tiers.md). It runs on dispatch, the ci:heavy label and a release
@@ -298,8 +288,8 @@ jobs:
 
   ci-gate:
     if: ${{ always() && (github.event_name != 'pull_request' || github.event.pull_request.state == 'open') }}
-    needs: [plan, release-guard, lint, test, conformu, supply-chain, security, secrets-scan, pr-title, heavy]
-    uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@16834d4a6a9f9ac5842d8d380c5cdaac929750f2 # v3.6.0
+    needs: [plan, release-guard, lint, test, conformu, static-checks, pr-title, heavy]
+    uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@544f376abd2b5c105f52408287f6cd5b649e809c # v3.7.0
     permissions: {}
     with:
       needs: ${{ toJSON(needs) }}

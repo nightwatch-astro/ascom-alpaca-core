@@ -103,6 +103,10 @@ jobs:
             echo "::error file=Cargo.toml::no rust-version in Cargo.toml"
             exit 1
           fi
+          # A two-part floor such as 1.100 means 1.100.0, but rustup resolves it to the newest patch.
+          if [[ $version =~ ^[0-9]+\.[0-9]+$ ]]; then
+            version="$version.0"
+          fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Install the declared toolchain
@@ -116,7 +120,13 @@ jobs:
       - name: Check on the declared rust-version
         env:
           MSRV: ${{ steps.msrv.outputs.version }}
-        run: cargo "+$MSRV" check --locked --all-features
+        run: |
+          rustc "+$MSRV" --version
+          if [[ "$(rustc "+$MSRV" --version)" != "rustc $MSRV "* ]]; then
+            echo "::error::the MSRV job must run rustc $MSRV"
+            exit 1
+          fi
+          cargo "+$MSRV" check --locked --all-features
 
   # Every device leg in parallel, telescope-pier included, on the exact PR head.
   conformu:

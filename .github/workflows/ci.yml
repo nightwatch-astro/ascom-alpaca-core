@@ -217,8 +217,9 @@ jobs:
 
   # ConformU device conformance (.github/workflows/conformu.yml). A pull request runs the legs
   # it touches and never telescope-pier (7 minute meridian wait). The merge queue runs every leg
-  # in parallel except pier, so it finishes with the 3 minute legs. A dispatch and the heavy tier
-  # (nightly, release PR, ci:heavy) run every leg, pier included, so a release certifies it.
+  # except pier. A dispatch and the heavy tier (nightly, release PR, ci:heavy) run every leg, pier
+  # included, so a release certifies it. The legs share jobs of about 4 minutes, one step per leg;
+  # pier has a job of its own.
   conformu:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).conformu }}

@@ -108,6 +108,86 @@ pub mod imagebytes {
     /// Current metadata version.
     pub const METADATA_VERSION: i32 = 1;
 
+    /// A pixel element type with a little-endian wire encoding.
+    trait Pixel: Copy + Default {
+        /// Encoded size in bytes.
+        const SIZE: usize;
+
+        fn write_le(self, buf: &mut Vec<u8>);
+
+        /// Decodes from exactly `SIZE` bytes.
+        fn read_le(bytes: &[u8]) -> Option<Self>;
+    }
+
+    macro_rules! impl_pixel {
+        ($($ty:ty),*) => {$(
+            impl Pixel for $ty {
+                const SIZE: usize = std::mem::size_of::<$ty>();
+
+                fn write_le(self, buf: &mut Vec<u8>) {
+                    buf.extend_from_slice(&self.to_le_bytes());
+                }
+
+                fn read_le(bytes: &[u8]) -> Option<Self> {
+                    bytes.try_into().ok().map(<$ty>::from_le_bytes)
+                }
+            }
+        )*};
+    }
+
+    impl_pixel!(i16, i32, f64);
+
+    fn write_pixels_2d<T: Pixel>(buf: &mut Vec<u8>, rows: &[Vec<T>]) {
+        for &pixel in rows.iter().flatten() {
+            pixel.write_le(buf);
+        }
+    }
+
+    fn write_pixels_3d<T: Pixel>(buf: &mut Vec<u8>, planes: &[Vec<Vec<T>>]) {
+        for plane in planes {
+            write_pixels_2d(buf, plane);
+        }
+    }
+
+    fn read_pixel<T: Pixel>(pixel_data: &[u8], index: usize) -> Result<T, String> {
+        let offset = index * T::SIZE;
+        pixel_data
+            .get(offset..offset + T::SIZE)
+            .and_then(T::read_le)
+            .ok_or_else(|| format!("ImageBytes: pixel data truncated at offset {offset}"))
+    }
+
+    fn read_pixels_2d<T: Pixel>(
+        pixel_data: &[u8],
+        dim1: usize,
+        dim2: usize,
+    ) -> Result<Vec<Vec<T>>, String> {
+        let mut data = vec![vec![T::default(); dim2]; dim1];
+        for (i, row) in data.iter_mut().enumerate() {
+            for (j, pixel) in row.iter_mut().enumerate() {
+                *pixel = read_pixel(pixel_data, i * dim2 + j)?;
+            }
+        }
+        Ok(data)
+    }
+
+    fn read_pixels_3d<T: Pixel>(
+        pixel_data: &[u8],
+        dim1: usize,
+        dim2: usize,
+        dim3: usize,
+    ) -> Result<Vec<Vec<Vec<T>>>, String> {
+        let mut data = vec![vec![vec![T::default(); dim3]; dim2]; dim1];
+        for (i, plane) in data.iter_mut().enumerate() {
+            for (j, row) in plane.iter_mut().enumerate() {
+                for (k, pixel) in row.iter_mut().enumerate() {
+                    *pixel = read_pixel(pixel_data, i * dim2 * dim3 + j * dim3 + k)?;
+                }
+            }
+        }
+        Ok(data)
+    }
+
     /// Serializes image data to the `ImageBytes` binary format.
     ///
     /// Format: metadata header + raw pixel data in little-endian byte order.
@@ -146,54 +226,12 @@ pub mod imagebytes {
 
         // Pixel data
         match data {
-            super::ImageData::I16_2D(rows) => {
-                for row in rows {
-                    for &pixel in row {
-                        buf.extend_from_slice(&pixel.to_le_bytes());
-                    }
-                }
-            }
-            super::ImageData::I32_2D(rows) => {
-                for row in rows {
-                    for &pixel in row {
-                        buf.extend_from_slice(&pixel.to_le_bytes());
-                    }
-                }
-            }
-            super::ImageData::F64_2D(rows) => {
-                for row in rows {
-                    for &pixel in row {
-                        buf.extend_from_slice(&pixel.to_le_bytes());
-                    }
-                }
-            }
-            super::ImageData::I16_3D(planes) => {
-                for plane in planes {
-                    for row in plane {
-                        for &pixel in row {
-                            buf.extend_from_slice(&pixel.to_le_bytes());
-                        }
-                    }
-                }
-            }
-            super::ImageData::I32_3D(planes) => {
-                for plane in planes {
-                    for row in plane {
-                        for &pixel in row {
-                            buf.extend_from_slice(&pixel.to_le_bytes());
-                        }
-                    }
-                }
-            }
-            super::ImageData::F64_3D(planes) => {
-                for plane in planes {
-                    for row in plane {
-                        for &pixel in row {
-                            buf.extend_from_slice(&pixel.to_le_bytes());
-                        }
-                    }
-                }
-            }
+            super::ImageData::I16_2D(rows) => write_pixels_2d(&mut buf, rows),
+            super::ImageData::I32_2D(rows) => write_pixels_2d(&mut buf, rows),
+            super::ImageData::F64_2D(rows) => write_pixels_2d(&mut buf, rows),
+            super::ImageData::I16_3D(planes) => write_pixels_3d(&mut buf, planes),
+            super::ImageData::I32_3D(planes) => write_pixels_3d(&mut buf, planes),
+            super::ImageData::F64_3D(planes) => write_pixels_3d(&mut buf, planes),
         }
 
         buf
@@ -240,120 +278,12 @@ pub mod imagebytes {
             .ok_or_else(|| format!("ImageBytes: data_start {data_start} beyond buffer"))?;
 
         match (image_type, rank) {
-            (1, 2) => {
-                let mut data = vec![vec![0i16; dim2]; dim1];
-                for (i, row) in data.iter_mut().enumerate() {
-                    for (j, pixel) in row.iter_mut().enumerate() {
-                        let offset = (i * dim2 + j) * 2;
-                        *pixel = i16::from_le_bytes(
-                            pixel_data
-                                .get(offset..offset + 2)
-                                .and_then(|s| s.try_into().ok())
-                                .ok_or_else(|| {
-                                    format!("ImageBytes: pixel data truncated at offset {offset}")
-                                })?,
-                        );
-                    }
-                }
-                Ok(super::ImageData::I16_2D(data))
-            }
-            (2, 2) => {
-                let mut data = vec![vec![0i32; dim2]; dim1];
-                for (i, row) in data.iter_mut().enumerate() {
-                    for (j, pixel) in row.iter_mut().enumerate() {
-                        let offset = (i * dim2 + j) * 4;
-                        *pixel = i32::from_le_bytes(
-                            pixel_data
-                                .get(offset..offset + 4)
-                                .and_then(|s| s.try_into().ok())
-                                .ok_or_else(|| {
-                                    format!("ImageBytes: pixel data truncated at offset {offset}")
-                                })?,
-                        );
-                    }
-                }
-                Ok(super::ImageData::I32_2D(data))
-            }
-            (3, 2) => {
-                let mut data = vec![vec![0.0f64; dim2]; dim1];
-                for (i, row) in data.iter_mut().enumerate() {
-                    for (j, pixel) in row.iter_mut().enumerate() {
-                        let offset = (i * dim2 + j) * 8;
-                        *pixel = f64::from_le_bytes(
-                            pixel_data
-                                .get(offset..offset + 8)
-                                .and_then(|s| s.try_into().ok())
-                                .ok_or_else(|| {
-                                    format!("ImageBytes: pixel data truncated at offset {offset}")
-                                })?,
-                        );
-                    }
-                }
-                Ok(super::ImageData::F64_2D(data))
-            }
-            (1, 3) => {
-                let mut data = vec![vec![vec![0i16; dim3]; dim2]; dim1];
-                for (i, plane) in data.iter_mut().enumerate() {
-                    for (j, row) in plane.iter_mut().enumerate() {
-                        for (k, pixel) in row.iter_mut().enumerate() {
-                            let offset = (i * dim2 * dim3 + j * dim3 + k) * 2;
-                            *pixel = i16::from_le_bytes(
-                                pixel_data
-                                    .get(offset..offset + 2)
-                                    .and_then(|s| s.try_into().ok())
-                                    .ok_or_else(|| {
-                                        format!(
-                                            "ImageBytes: pixel data truncated at offset {offset}"
-                                        )
-                                    })?,
-                            );
-                        }
-                    }
-                }
-                Ok(super::ImageData::I16_3D(data))
-            }
-            (2, 3) => {
-                let mut data = vec![vec![vec![0i32; dim3]; dim2]; dim1];
-                for (i, plane) in data.iter_mut().enumerate() {
-                    for (j, row) in plane.iter_mut().enumerate() {
-                        for (k, pixel) in row.iter_mut().enumerate() {
-                            let offset = (i * dim2 * dim3 + j * dim3 + k) * 4;
-                            *pixel = i32::from_le_bytes(
-                                pixel_data
-                                    .get(offset..offset + 4)
-                                    .and_then(|s| s.try_into().ok())
-                                    .ok_or_else(|| {
-                                        format!(
-                                            "ImageBytes: pixel data truncated at offset {offset}"
-                                        )
-                                    })?,
-                            );
-                        }
-                    }
-                }
-                Ok(super::ImageData::I32_3D(data))
-            }
-            (3, 3) => {
-                let mut data = vec![vec![vec![0.0f64; dim3]; dim2]; dim1];
-                for (i, plane) in data.iter_mut().enumerate() {
-                    for (j, row) in plane.iter_mut().enumerate() {
-                        for (k, pixel) in row.iter_mut().enumerate() {
-                            let offset = (i * dim2 * dim3 + j * dim3 + k) * 8;
-                            *pixel = f64::from_le_bytes(
-                                pixel_data
-                                    .get(offset..offset + 8)
-                                    .and_then(|s| s.try_into().ok())
-                                    .ok_or_else(|| {
-                                        format!(
-                                            "ImageBytes: pixel data truncated at offset {offset}"
-                                        )
-                                    })?,
-                            );
-                        }
-                    }
-                }
-                Ok(super::ImageData::F64_3D(data))
-            }
+            (1, 2) => read_pixels_2d(pixel_data, dim1, dim2).map(super::ImageData::I16_2D),
+            (2, 2) => read_pixels_2d(pixel_data, dim1, dim2).map(super::ImageData::I32_2D),
+            (3, 2) => read_pixels_2d(pixel_data, dim1, dim2).map(super::ImageData::F64_2D),
+            (1, 3) => read_pixels_3d(pixel_data, dim1, dim2, dim3).map(super::ImageData::I16_3D),
+            (2, 3) => read_pixels_3d(pixel_data, dim1, dim2, dim3).map(super::ImageData::I32_3D),
+            (3, 3) => read_pixels_3d(pixel_data, dim1, dim2, dim3).map(super::ImageData::F64_3D),
             _ => Err(format!("unsupported image type {image_type} rank {rank}")),
         }
     }

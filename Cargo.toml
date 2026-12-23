@@ -74,3 +74,9 @@ must_use_candidate = "allow"            # Too noisy for builder/response APIs
 missing_errors_doc = "allow"            # Trait defaults all return NotImplemented
 missing_panics_doc = "allow"            # Covered by unwrap_used lint
 return_self_not_must_use = "allow"      # Builder pattern with_transaction()
+
+[package.metadata.cargo-shear]
+# `tiny_http` is only used by examples/conformu_harness.rs, so cargo-shear wants it moved to
+# dev-dependencies. It stays optional: the published `conformu` feature enables it (README
+# "Features" table), and dropping it would change what that feature gives downstream builds.
+ignored = ["tiny_http"]

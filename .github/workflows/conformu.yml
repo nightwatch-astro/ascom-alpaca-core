@@ -77,7 +77,7 @@ jobs:
 
       # Cargo cache through setup-ci (docs/caching.md): rust-cache on hosted runners, saved by
       # trusted runs only. The crate has no Cargo.lock, so the old key hashed nothing.
-      - uses: sjors-agentic/ci-workflows/actions/setup-ci@eb63735ff426eb8373feadb52f2de828c5398242 # v3.5.2
+      - uses: sjors-agentic/ci-workflows/actions/setup-ci@16834d4a6a9f9ac5842d8d380c5cdaac929750f2 # v3.6.0
         with:
           install: none
 

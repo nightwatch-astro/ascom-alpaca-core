@@ -542,7 +542,7 @@ Use [`ascom-alpaca`](https://crates.io/crates/ascom-alpaca) when:
 
 ## MSRV
 
-Rust 1.86 or later.
+Rust 1.100 or later.
 
 ## License
 

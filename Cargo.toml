@@ -18,6 +18,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde_repr = "0.1"
 thiserror = "2"
+tiny_http = { version = "0.12", optional = true }
 
 [dev-dependencies]
 insta = { version = "1", features = ["json"] }
@@ -25,8 +26,6 @@ insta = { version = "1", features = ["json"] }
 bolero = "0.13.7"
 # Property tests (tests/properties.rs, tests/image_properties.rs).
 proptest = "1"
-# Only the conformu_harness example serves HTTP; the library itself does not.
-tiny_http = "0.12"
 
 [features]
 default = ["all-devices"]
@@ -52,7 +51,7 @@ rotator = []
 safety_monitor = []
 switch = []
 telescope = []
-conformu = ["all-devices"]
+conformu = ["dep:tiny_http", "all-devices"]
 
 [[example]]
 name = "conformu_harness"
@@ -75,3 +74,9 @@ must_use_candidate = "allow"            # Too noisy for builder/response APIs
 missing_errors_doc = "allow"            # Trait defaults all return NotImplemented
 missing_panics_doc = "allow"            # Covered by unwrap_used lint
 return_self_not_must_use = "allow"      # Builder pattern with_transaction()
+
+[package.metadata.cargo-shear]
+# `tiny_http` is only used by examples/conformu_harness.rs, so cargo-shear wants it moved to
+# dev-dependencies. It stays optional: the published `conformu` feature enables it (README
+# "Features" table), and dropping it would change what that feature gives downstream builds.
+ignored = ["tiny_http"]

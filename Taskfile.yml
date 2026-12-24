@@ -13,15 +13,15 @@ vars:
 
 includes:
   ci:
-    taskfile: https://github.com/sjors-agentic/ci-workflows.git//taskfiles/ci.yml?ref=v3.8.0
+    taskfile: https://github.com/sjors-agentic/ci-workflows.git//taskfiles/ci.yml?ref=v3.8.1
     flatten: true
     # test stays local: it runs the crate's all-features suite.
     excludes: [test]
   hygiene:
-    taskfile: https://github.com/sjors-agentic/ci-workflows.git//taskfiles/hygiene.yml?ref=v3.8.0
+    taskfile: https://github.com/sjors-agentic/ci-workflows.git//taskfiles/hygiene.yml?ref=v3.8.1
     flatten: true
   package:
-    taskfile: https://github.com/sjors-agentic/ci-workflows.git//taskfiles/package.yml?ref=v3.8.0
+    taskfile: https://github.com/sjors-agentic/ci-workflows.git//taskfiles/package.yml?ref=v3.8.1
     flatten: true
 
 tasks:
